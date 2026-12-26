@@ -4,7 +4,7 @@ import { chromium } from 'playwright';
 const [query, out, ...steps] = process.argv.slice(2);
 const [w, h] = (process.env.SIZE ?? '1280x720').split('x').map(Number);
 const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
-const p = await b.newPage({ viewport: { width: w, height: h } });
+const p = await b.newPage({ viewport: { width: w, height: h }, deviceScaleFactor: Number(process.env.DPR ?? 1) });
 p.on('console', (m) => ['error', 'warning'].includes(m.type()) && !/GPU stall|GL Driver/.test(m.text()) && console.log(m.type(), m.text().slice(0, 400)));
 p.on('pageerror', (e) => console.log('PAGEERROR', e.stack?.slice(0, 700)));
 const t0 = Date.now();
@@ -34,6 +34,7 @@ await p.evaluate(() => {
 for (const [i, s] of steps.entries()) {
   const t = Date.now();
   const r = await p.evaluate(`(async()=>{const g=window.game,run=window.run,until=window.until;${s}})()`);
+  await p.waitForTimeout(400);
   await p.screenshot({ path: `${out}${i}.png` });
   console.log(i, Date.now() - t, 'ms', r ?? '');
 }

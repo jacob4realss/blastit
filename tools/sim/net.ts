@@ -19,6 +19,7 @@ export async function main(argv: string[]) {
     let when = '';
     for (let t = 0; t < 120 * 5; t++) {
       w.step();
+      if (t > 120 && w.net.asleep && w.ballVel.length() < 0.03) break;
       const p = w.ballPos;
       if (p.z < -0.3 && Math.abs(p.x) < GOAL.width / 2 && p.y < GOAL.height) inside = true;
       if (inside && !when && (Math.abs(p.x) > GOAL.width / 2 + 0.75 || p.z < -GOAL.netDepthBottom - 1 || p.y > GOAL.height + 0.7)) when = `t=${(t / 120).toFixed(2)} at ${p.toArray().map((v) => v.toFixed(2))} v ${w.ballVel.length().toFixed(1)}`;

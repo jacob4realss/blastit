@@ -18,6 +18,7 @@ kbd { font: 600 .82em 'Archivo Variable', sans-serif; font-variation-settings: '
 /* menus */
 .menu { position: absolute; inset: 0; display: none; pointer-events: auto; background: linear-gradient(90deg, rgb(5 9 15 / .93) 0, rgb(5 9 15 / .78) 34%, rgb(5 9 15 / 0) 72%); }
 .menu.on { display: block; }
+.menu:has(.wide) { background: linear-gradient(90deg, rgb(5 9 15 / .95) 0, rgb(5 9 15 / .9) 45%, rgb(5 9 15 / 0) 85%); }
 .panel { height: 100%; width: min(560px, 100%); padding: clamp(20px, 6vh, 72px) 20px clamp(16px, 4vh, 48px) clamp(20px, 6vw, 96px); display: flex; flex-direction: column; gap: clamp(14px, 3vh, 30px); animation: in .28s cubic-bezier(.2, .8, .2, 1); }
 .panel.wide { width: min(700px, 100%); }
 .panel[data-screen=main] { justify-content: flex-end; }
@@ -62,8 +63,8 @@ kbd { font: 600 .82em 'Archivo Variable', sans-serif; font-variation-settings: '
 
 /* match overlay */
 .hud { position: absolute; inset: 0; text-shadow: 0 1px 3px rgb(0 0 0 / .5); }
-.menu.on ~ .none, .hud:has(+ .menu.on) > :not(.board) { opacity: 0 !important; }
-.hud:has(+ .menu.on [data-screen=main]) .board, .hud:has(+ .menu.on [data-screen=setup]) .board, .hud:has(+ .menu.on [data-screen=settings]) .board, .hud:has(+ .menu.on [data-screen=controls]) .board { display: none; }
+.hud:has(+ .menu.on) > :not(.board) { opacity: 0 !important; }
+.hud:has(+ .menu.on [data-screen=main]) .board, .hud:has(+ .menu.on [data-screen=setup]) .board, .hud:has(+ .menu.on [data-screen=results]) .board, .hud:has(+ .menu.on [data-screen=settings]) .board, .hud:has(+ .menu.on [data-screen=controls]) .board { display: none; }
 .board { position: absolute; top: clamp(12px, 3vh, 30px); left: 50%; translate: -50% 0; display: grid; grid-template-columns: 1fr 1fr; background: rgb(8 16 26 / .82); border-radius: 7px; overflow: hidden; text-shadow: none; }
 .team { display: flex; align-items: center; gap: 13px; padding: 8px 14px; }
 .team.a { border-left: 4px solid var(--a); }

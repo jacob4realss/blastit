@@ -1,0 +1,36 @@
+# Eleven Metres: permanent requirements
+
+Penalties only. No open world, full matches, career mode or unrelated systems.
+
+## Rules that must not be broken
+- Outcomes come from physics. Never decide a goal or save in advance, never move the ball by script after launch, never pull an off-target aim back on target.
+- The goalkeeper AI receives only `KeeperView` (visible bodies and ball, own memory). Never aim, power, inputs or the shot's target. `tests/unit/penalty.test.ts` guards this.
+- A committed dive is irreversible. No guaranteed saves.
+- Input at or after contact never affects the ball.
+- Simulation: fixed 120 Hz, SI units, seeded `Rng` only (no `Math.random`, no clock). Same options and inputs give the same match.
+- `gameplay/`, `goalkeeper/`, `physics/`, `animation/` never import from `rendering/`, `stadium/`, `audio/`, `ui/`, `cameras/`. Visuals read state and never change it.
+- Tunables live in `src/core/config.ts`.
+- Original or licensed material only: fictional teams, players and sponsors; no FIFA or club assets. Record each asset in `docs/ASSETS.md`. The MakeHuman shoe texture carries a real logo; do not use it.
+- Reference projects are for study. basicfootball is all rights reserved; soccer.io and BlastIt ship no licence file.
+- Never claim something works without running it. Mark placeholders as placeholders.
+- Leave `legacy/blastit` alone.
+
+## Axes
+Goal line z = 0, pitch +z, net -z, spot z = 11, up +y. +x is the shooter's right and the keeper's left. Characters face +z in their own space.
+
+## Layout
+`core` config, clock, settings; `physics` world, aero, launch solver, line judge, net; `characters` rig and model; `animation` pose solver, shooter and keeper motion; `gameplay` aim, shot model, penalty and match state machines, rules; `goalkeeper` perception, brain, colliders; `controls`; `cameras`; `rendering`; `stadium`; `audio`; `replay`; `ui`; `multiplayer`; `game.ts` joins them.
+
+## Commands
+    npm run typecheck
+    npm test                              # unit and simulation tests
+    npm run test:e2e                      # Playwright on the production build
+    tools/sim/par.sh 60 beginner elite    # goal/save/miss statistics per level
+    node tools/sim/run.mjs tools/sim/net.ts 40 1     # net containment
+    node tools/play.mjs "<query>" out 'js step'      # drive the game, one screenshot per step
+    /viewer.html?who=0&strip=kick&t=-0.6:0.4:8       # animation contact sheets
+
+Query options: `debug` (exposes `window.game`), `mode`, `seed`, `quality`, `nointro`, `noreplay`.
+
+## Before finishing a change
+Typecheck, unit tests, e2e, look at screenshots of what changed, update DEVELOPMENT.md.

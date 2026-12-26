@@ -88,7 +88,8 @@ export class Hud {
         }),
       );
     }
-    this.phase.textContent = m.shootout.suddenDeath ? 'Sudden death' : `Round ${Math.min(m.shootout.round, m.shootout.rounds)} of ${m.shootout.rounds}`;
+    const beyond = m.shootout.suddenDeath || m.shootout.kicks.length > m.shootout.regulation * 2;
+    this.phase.textContent = beyond ? 'Sudden death' : `Round ${Math.min(m.shootout.round, m.shootout.rounds)} of ${m.shootout.rounds}`;
   }
 
   showTaker(m: Match, choose: string | null): void {

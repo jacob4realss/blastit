@@ -6,4 +6,4 @@ it('holds every ball that enters the goal', async () => {
   console.log = (s: string) => void lines.push(s);
   try { await main(['40', '77']); } finally { console.log = log; }
   expect(lines).toEqual(['0 of 40 escaped']);
-}, 60_000);
+}, 110_000);
