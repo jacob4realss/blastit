@@ -14,6 +14,7 @@
 | Modes: shootout, taker, goalkeeper, two players, practice | done | two-player: rules and inputs tested, not played by two people |
 | Night stadium, crowd, turf, 4 quality presets | done | screenshots |
 | Cameras, multi-angle replay with speed and frame step | done | replay test, screenshots |
+| Touch controls, upright and sideways phones | done, one player only | e2e with simulated touches, screenshots; no real phone yet |
 | Menus, HUD, remapping, controller test, diagnostics | done | e2e |
 
 Last batch (100 kicks each, computer against computer): beginner 78% goals, 14% saved; professional 76%, 17%; elite 72%, 21%; the rest hit the frame or missed. With 100 kicks each figure is good to about 4 points either way.
@@ -22,7 +23,7 @@ Last batch (100 kicks each, computer against computer): beginner 78% goals, 14% 
 - **Frame rate.** Built on a machine without a GPU. 60 FPS is a target, not a measurement. Per frame at 720p: low 59 draws / 0.39 M triangles, high 96 / 1.8 M, ultra 96 / 3.2 M. Check with F3.
 - **Real DualShock 4**, its vibration and Bluetooth latency. Tests use an emulated pad.
 - **Sound by ear.** All audio is synthesised in code and has only been run, not listened to.
-- Browsers other than Chromium; phones.
+- Browsers other than Chromium; real phones, their speed and sound.
 
 ## Limitations
 - Animation is procedural with IK, not motion capture. Faces do not move. Cloth and hair are rigid.

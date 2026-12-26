@@ -167,8 +167,11 @@ export class Director {
     this.blur += (blur - this.blur) * (cut ? 1 : damp(4, dt));
     this.camera.position.copy(this.pos);
     this.camera.lookAt(this.look);
-    if (Math.abs(this.camera.fov - this.fov) > 0.01) {
-      this.camera.fov = this.fov;
+    // Upright phones keep the width of the picture, so the whole goal still fits.
+    const narrow = Math.max(1, 1.45 / this.camera.aspect);
+    const upright = (Math.atan(Math.tan((this.fov * Math.PI) / 360) * narrow) * 360) / Math.PI;
+    if (Math.abs(this.camera.fov - upright) > 0.01) {
+      this.camera.fov = upright;
       this.camera.updateProjectionMatrix();
     }
     focus = this.pos.distanceTo(this.look);

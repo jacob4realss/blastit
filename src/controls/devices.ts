@@ -102,6 +102,15 @@ export class Devices {
     on('gamepaddisconnected', (e) => this.disconnect(e.gamepad.index));
   }
 
+  /** On-screen controls act as player one's controller. */
+  touchStick(side: 'left' | 'right', x: number, y: number): void {
+    const t = this.settings.stick;
+    this.slots[0][side] = shapeStick(x, side === 'left' && this.settings.invertY ? y : -y, side === 'left' ? t : { ...t, curve: 1, sensitivity: 1 });
+  }
+  touchButton(name: Action, down: boolean, t: number): void {
+    this.queue.push({ slot: 0, name, down, t });
+  }
+
   pointerButton(down: boolean, t: number): void {
     if (this.settings.mouse) this.queue.push({ slot: 0, name: 'kick', down, t });
   }

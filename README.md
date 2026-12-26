@@ -18,6 +18,8 @@ Needs WebGL 2 with hardware acceleration. Controllers: connect by USB or Bluetoo
 | Triangle, Square, Cross | Cross confirms | raise arms, point, intimidate | 1 to 4, Enter |
 | D-pad up / Options | reticle / pause | | H / Esc |
 
+On a phone: left thumb aims or moves, hold Kick and release, tap it again at contact, swipe on the right to dive.
+
 Everything can be remapped in Settings. F3 opens diagnostics.
 
 The earlier BlastIt game is kept, unmodified, in `legacy/blastit` (`npm run legacy`).

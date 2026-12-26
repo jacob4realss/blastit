@@ -23,7 +23,7 @@ export interface Settings {
 
 const KEY = 'penalty-sim.settings.v1';
 export const defaults = (): Settings => ({
-  quality: 'high',
+  quality: globalThis.matchMedia?.('(pointer: coarse)').matches ? 'low' : 'high',
   dynamicResolution: true,
   camera: 'shooter',
   assist: 0,

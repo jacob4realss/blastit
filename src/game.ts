@@ -20,6 +20,7 @@ import { Recorder, ReplayPlayer } from './replay/recorder';
 import { Hud } from './ui/hud';
 import { Menu } from './ui/menu';
 import { Diagnostics } from './ui/diagnostics';
+import { Touch, type TouchMode } from './ui/touch';
 import { screens } from './ui/screens';
 
 const LOADING = 'loading';
@@ -32,6 +33,7 @@ export class Game {
   readonly menu = new Menu();
   readonly hud = new Hud();
   readonly diagnostics = new Diagnostics();
+  readonly touch = new Touch(this.devices, { pause: () => this.togglePause(), angle: () => this.replayKey('angle') });
   match: Match | null = null;
   stage!: Stage;
   private world!: PhysicsWorld;
@@ -66,7 +68,7 @@ export class Game {
     const bar = document.createElement('div');
     bar.className = LOADING;
     bar.innerHTML = '<h1>Eleven Metres</h1><div><i></i></div><p></p>';
-    this.ui.append(this.hud.root, this.menu.root, this.diagnostics.root, bar);
+    this.ui.append(this.touch.root, this.hud.root, this.menu.root, this.diagnostics.root, bar);
     const progress = (k: number, label: string) => {
       bar.querySelector('i')!.style.transform = `scaleX(${k})`;
       bar.querySelector('p')!.textContent = label;
@@ -133,7 +135,7 @@ export class Game {
     };
     m.events.on('state', (s) => this.onState(m, s));
     m.events.on('taker', () => {
-      this.hud.showTaker(m, m.controller('shooter') !== 'cpu' ? `${this.glyph('nextTaker')} changes taker, ${this.glyph('confirm')} confirms` : null);
+      this.hud.showTaker(m, m.controller('shooter') !== 'cpu' ? this.touch.used ? '' : `${this.glyph('nextTaker')} changes taker, ${this.glyph('confirm')} confirms` : null);
       void this.setIdle(m.kickingTeam, m.takerIndex);
     });
     m.events.on('penalty', (p) => this.onPenalty(m, p));
@@ -359,7 +361,9 @@ export class Game {
 
     const held = this.devices.slots[m?.controller('shooter') === 'p2' ? 1 : 0].held;
     this.hud.update(dt, m && m.state === p?.state ? p : null, { role: this.role(), toggles: this.settings.hud, reticle: this.reticle, finesse: held.has('finesse'), chip: held.has('chip') }, st.camera, this.view.clientWidth, this.view.clientHeight);
-    this.hud.setHints(this.hintText());
+    this.touch.show(this.touchMode());
+    document.body.classList.toggle('touching', this.touch.used);
+    this.hud.setHints(this.touch.used ? '' : this.hintText());
     this.updatePointer();
   }
 
@@ -381,6 +385,16 @@ export class Game {
 
   glyph(a: Action): string {
     return this.devices.lastDevice === 'pad' ? PAD_GLYPH[this.settings.controls.pad[a]]! : keyGlyph(this.settings.controls.keys[0][a]).replaceAll(' ', '_');
+  }
+
+  private touchMode(): TouchMode {
+    const m = this.match;
+    if (!m || this.menu.isOpen || m.state === 'MATCH_FINISHED') return 'none';
+    if (m.state === 'REPLAY') return 'replay';
+    const role = this.role();
+    if (m.state === 'PLAYER_SELECTION') return role === 'shooter' ? 'taker' : 'skip';
+    if (m.state !== m.penalty?.state || m.penalty.result || m.state === 'BALL_PLACEMENT' || m.state === 'PLAYER_POSITIONING') return 'skip';
+    return role === 'shooter' ? 'shoot' : role === 'keeper' ? 'keep' : 'skip';
   }
 
   private hintText(): string {
@@ -512,9 +526,14 @@ export class Game {
       if (e.code === this.settings.controls.keys[0].pause) this.togglePause();
       else if (e.code === this.settings.controls.keys[0].reticle) this.reticle = !this.reticle;
     });
-    this.view.addEventListener('pointermove', (e) => Object.assign(this.pointerAt, { x: e.clientX, y: e.clientY, moved: performance.now() }));
+    // The last thing touched decides which controls are on screen. iOS only allows sound from a finished tap.
+    addEventListener('pointerdown', (e) => (this.touch.used = e.pointerType === 'touch'), true);
+    addEventListener('click', () => void this.audio.unlock(), true);
+    addEventListener('pointerup', () => void this.audio.unlock(), true);
+    this.view.addEventListener('pointermove', (e) => e.pointerType !== 'touch' && Object.assign(this.pointerAt, { x: e.clientX, y: e.clientY, moved: performance.now() }));
     this.view.addEventListener('pointerdown', (e) => {
       void this.audio.unlock();
+      if (e.pointerType === 'touch') return;
       Object.assign(this.pointerAt, { x: e.clientX, y: e.clientY, moved: performance.now() });
       if (this.match && !this.menu.isOpen && e.button === 0) this.devices.pointerButton(true, e.timeStamp);
     });

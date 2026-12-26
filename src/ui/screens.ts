@@ -45,7 +45,7 @@ export const screens = {
         { type: 'choice', label: 'First to kick', options: TEAMS.map((t, i) => ({ label: t.name, value: i })), get: () => setup.first, set: (v) => (setup.first = v) },
         { type: 'choice', label: 'Format', options: [{ label: 'Best of five', value: 5 }, { label: 'Best of three', value: 3 }, { label: 'Sudden death', value: 0 }], get: () => (setup.suddenOnly ? 0 : setup.rounds), set: (v: number) => ((setup.suddenOnly = v === 0), (setup.rounds = v || 5)) },
       );
-    if (m === 'local') items.push({ type: 'node', node: el('p.note', {}, 'Two controllers, or one keyboard: player one uses WASD and Space, player two the arrow keys and right Shift. The reticle starts hidden so nobody can peek.') });
+    if (m === 'local') items.push({ type: 'node', node: el('p.note', {}, 'Two controllers, or one keyboard: player one uses WASD and Space, player two the arrow keys and right Shift. Touch controls serve one player only. The reticle starts hidden so nobody can peek.') });
     g.menu.open({ id: 'setup', title: MODES[m][0], lead: MODES[m][1], items, back: () => screens.main(g) });
   },
 
