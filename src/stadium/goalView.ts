@@ -75,13 +75,15 @@ export class GoalView {
           // Thin cords never drop below about a pixel: they fade instead of flickering.
           float px=-p.z*2./(projectionMatrix[1][1]*uView.y);
           float r=${NET.cordRadius.toFixed(4)}; float want=max(r,px*0.55);
-          vA=clamp(r/want,0.,1.); vS=position.y;
+          vA=clamp(r/want,0.,1.);
+          // Close to the lens the mesh would be bars across the picture; a real lens blurs it away.
+          vA*=mix(0.22,1.,smoothstep(2.5,9.,-p.z)); vS=position.y;
           p.xyz+=side*position.y*want;
           gl_Position=projectionMatrix*p;
         }`,
       fragmentShader: /* glsl */ `
         uniform float uLight; varying float vA; varying float vS;
-        void main(){ float s=sqrt(max(0.,1.-vS*vS)); gl_FragColor=vec4(vec3(0.80,0.83,0.82)*(0.45+0.55*s)*uLight,mix(vA,1.,0.05)*0.85); }`,
+        void main(){ float s=sqrt(max(0.,1.-vS*vS)); gl_FragColor=vec4(vec3(0.80,0.83,0.82)*(0.45+0.55*s)*uLight,vA*0.88); }`,
       transparent: true,
       depthWrite: false,
     });

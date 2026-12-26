@@ -10,6 +10,7 @@ import {
   LinearMipmapLinearFilter,
   Mesh,
   MeshBasicMaterial,
+  MeshStandardMaterial,
   OrthographicCamera,
   Scene,
   ShaderMaterial,
@@ -53,6 +54,7 @@ export function bakeCrowdAtlas(renderer: WebGLRenderer, people: { model: Charact
   }
   const white = new MeshBasicMaterial({ color: 0xffffff });
   const black = new MeshBasicMaterial({ color: 0x000000 });
+  const skin = new MeshStandardMaterial({ color: 0x9a6448, roughness: 0.7 });
   const pose = new BodyPose();
   for (let cell = 0; cell < COLS * ROWS; cell++) {
     const { model, rig } = people[cell % people.length]!;
@@ -80,6 +82,8 @@ export function bakeCrowdAtlas(renderer: WebGLRenderer, people: { model: Charact
         if (!m.isSkinnedMesh) return;
         keep.set(m, m.material);
         const name = (m.material as MeshBasicMaterial).name;
+        // Spectators wear no goalkeeper gloves.
+        if (name === 'gloves') m.material = skin;
         if (t === mask) m.material = name === 'jersey' || name === 'shorts' ? white : black;
       });
       t.viewport.copy(new Vector4(x, y, CELL_W, CELL_H));
@@ -98,6 +102,7 @@ export function bakeCrowdAtlas(renderer: WebGLRenderer, people: { model: Charact
   renderer.setClearColor(old, oldA);
   white.dispose();
   black.dispose();
+  skin.dispose();
   return { colour: colour.texture, mask: mask.texture };
 }
 

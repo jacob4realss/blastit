@@ -496,11 +496,14 @@ export class ShooterMotion {
     switch (this.reaction) {
       case 'fists': {
         const pump = Math.max(0, Math.sin(t * 8)) * (1 - ramp(1.4, 2.2, t));
-        set(R, 0.2, -0.28 + pump * 0.28, 0.55);
-        set(L, 0.35, -0.45, 0.4);
+        set(R, 0.22, -0.02 + pump * 0.26, 0.52);
+        set(L, 0.3, -0.42, 0.42);
         for (const a of [L, R]) {
-          a.curl = lerp(a.curl, 1.15, inn);
-          a.elbow.set(0.7, -0.9, -0.3);
+          a.curl = lerp(a.curl, 1.5, inn);
+          a.elbow.set(0.55, -1, -0.1);
+          // Knuckles forward, palm side of the fist turned in.
+          a.palm.set(0, 0.1, -1).applyQuaternion(this.rig.world[this.rig.b.chest]!);
+          a.palmW = 0.7 * inn;
         }
         p.pelvis.y -= 0.06 * inn + 0.03 * pump;
         p.spine.x += 0.12 * inn;
@@ -521,6 +524,8 @@ export class ShooterMotion {
       case 'quiet':
         set(R, 0.3, 0.42, 0.5, inn * (1 - ramp(1.8, 2.6, t)));
         R.curl = lerp(R.curl, 0.12, inn);
+        R.palm.set(0, 0, 1).applyQuaternion(this.rig.world[this.rig.b.chest]!);
+        R.palmW = 0.8 * inn * (1 - ramp(1.8, 2.6, t));
         p.head.x += 0.12 * inn;
         break;
       case 'relief':
@@ -533,9 +538,15 @@ export class ShooterMotion {
       case 'handsOnHead':
         for (const s of ['L', 'R'] as const) {
           const a = p.arm[s];
-          a.pos.lerp(_v.set(0.1, 0.52, 0.02), inn);
-          a.elbow.lerp(_v.set(1, 0.35, 0.5), inn);
-          a.curl = 0.35;
+          const head = this.rig.b.head;
+          const side = _v.set(lat(s), 0, 0).applyQuaternion(this.rig.world[head]!);
+          a.world.set(0, 0.17, 0.02).applyQuaternion(this.rig.world[head]!).addScaledVector(side, 0.15).add(this.rig.pos[head]!);
+          a.worldW = inn;
+          a.palm.set(0, -0.8, 0).applyQuaternion(this.rig.world[head]!).addScaledVector(side, -0.6);
+          a.palmW = inn;
+          a.elbow.lerp(_v.set(1, 0.25, 0.45), inn);
+          a.onHead = inn;
+          a.curl = 0.3;
         }
         p.head.x += 0.18 * inn;
         p.spine.x += 0.1 * inn;
@@ -562,7 +573,7 @@ export class ShooterMotion {
       case 'frustrated': {
         const swipe = bumpHold(t, 0.2, 0.7);
         set(R, 0.4 - 0.2 * swipe, -0.6 + 0.5 * swipe, 0.35 + 0.3 * swipe);
-        R.curl = L.curl = 1;
+        R.curl = L.curl = 1.5;
         p.head.x += 0.35 * inn;
         p.spine.y += 0.25 * swipe * lat('R');
         p.spine.x += 0.12 * inn;

@@ -90,7 +90,7 @@ export function dispersion(p: PlayerProfile, i: ShotIntent): number {
 export function shotSpeed(p: PlayerProfile, i: ShotIntent): number {
   const strength = lerp(0.9, 1.06, p.power);
   const kind = { instep: 1, power: 1, placement: 1, finesse: 0.9, lowDriven: 1, panenka: 1 }[classifyShot(i)];
-  return sampleCurve(SHOT.speedCurve, i.power) * strength * kind * SHOT.timing.speed[i.timing];
+  return Math.min(SHOT.topSpeed, sampleCurve(SHOT.speedCurve, i.power) * strength * kind * SHOT.timing.speed[i.timing]);
 }
 
 /** Turns what the taker meant into what the ball does. Never looks at the goalkeeper or the goal. */

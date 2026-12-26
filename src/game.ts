@@ -466,6 +466,10 @@ export class Game {
     p.buttons.forEach((b, i) => b.pressed && down.add(i));
     const hit = (i: number) => down.has(i) && !this.wasPressed.has(i);
     if (down.size) void this.audio.unlock();
+    if (this.devices.captured) {
+      this.wasPressed = down;
+      return;
+    }
     if (hit(this.settings.controls.pad.pause)) this.togglePause();
     else if (this.menu.isOpen) {
       const y = down.has(12) || (p.axes[1] ?? 0) < -0.6 ? -1 : down.has(13) || (p.axes[1] ?? 0) > 0.6 ? 1 : 0;

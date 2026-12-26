@@ -97,6 +97,8 @@ export const AIM = {
 export const SHOT = {
   maxCharge: 1.2,
   /** Speed at power 0, 1/3, 2/3 and 1 (weak / controlled / strong / maximum). */
+  /** Hardest strike any taker can produce, m/s. */
+  topSpeed: 35,
   speedCurve: [11, 19, 26.5, 33.5],
   /** One-sigma placement error in metres at the goal, before modifiers. */
   dispersionBase: 0.12,

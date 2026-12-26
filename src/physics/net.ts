@@ -2,6 +2,7 @@ import { Vector3 } from 'three';
 import { BALL, GOAL, NET, PHYSICS } from '../core/config';
 
 const HARD_LIMIT = 1.1;
+const smooth = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 
 /**
  * Goal net as a position-based cord simulation. One node per real knot (12 cm mesh), so the simulated
@@ -246,12 +247,21 @@ export class GoalNet {
     return touched;
   }
 
-  /** Last resort for absurd speeds: the stretched net has a hard end on every panel. */
+  /**
+   * How far the net can bulge. Mid-panel it gives a lot; next to the frame and where it is pegged to the
+   * ground it gives nothing, so a ball sliding down a stretched panel is gathered in, not let out below.
+   */
   private hardStop(): boolean {
     const { bp } = this;
-    const x = Math.max(-GOAL.width / 2 - 0.6, Math.min(GOAL.width / 2 + 0.6, bp.x));
-    const y = Math.min(GOAL.height + 0.55, bp.y);
-    const z = Math.max(-GOAL.netDepthBottom - 0.85, bp.z);
+    if (bp.z > -BALL.radius) return false;
+    const low = smooth((bp.y - BALL.radius) / 0.9);
+    const front = smooth(-bp.z / 0.8);
+    const give = (deep: number, k: number) => -BALL.radius * 0.7 + (deep + BALL.radius * 0.7) * k;
+    const xMax = GOAL.width / 2 + give(0.6, Math.min(low, front));
+    const depth = GOAL.netDepthTop + (GOAL.netDepthBottom - GOAL.netDepthTop) * (1 - Math.min(1, bp.y / GOAL.height));
+    const x = Math.max(-xMax, Math.min(xMax, bp.x));
+    const y = Math.min(GOAL.height + give(0.55, front), bp.y);
+    const z = Math.max(-depth - give(0.85, low), bp.z);
     if (x === bp.x && y === bp.y && z === bp.z) return false;
     this.press.set(bp.x - x, bp.y - y, bp.z - z);
     bp.set(x, y, z);

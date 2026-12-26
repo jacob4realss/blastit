@@ -98,8 +98,9 @@ export class Director {
         break;
       }
       case 'keeper':
-        p.set(s.keeper.x * 0.35, 2.75, -5.0);
-        l.set(0, 0.75, 9.5);
+        // Under the bar and off one shoulder, so neither the frame nor the keeper hides the taker.
+        p.set(s.keeper.x * 0.35 + 0.6 * s.foot, 2.25, -5.0);
+        l.set(0, 0.85, 9.5);
         fov = 44 - 3 * s.tension;
         break;
       case 'broadcast':

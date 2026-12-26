@@ -67,6 +67,8 @@ export class Devices {
   onPadChange: (() => void) | null = null;
   /** While remapping, the next raw press goes here instead of into the game. */
   capture: ((src: 'pad' | 'key', code: number | string) => void) | null = null;
+  /** True for the frame in which a pad press was consumed by remapping. */
+  captured = false;
   private readonly queue: Edge[] = [];
   private readonly padButtons = new Map<number, boolean[]>();
   private readonly off: (() => void)[] = [];
@@ -81,7 +83,9 @@ export class Devices {
     };
     on('keydown', (e) => {
       if (this.capture) {
+        // The key being bound must not also drive the menu.
         e.preventDefault();
+        e.stopImmediatePropagation();
         const c = this.capture;
         this.capture = null;
         c('key', e.code);
@@ -152,6 +156,7 @@ export class Devices {
 
   /** Read pads once per frame. Button changes are stamped with the driver's own time when it provides one. */
   poll(now: number): void {
+    this.captured = false;
     const list = navigator.getGamepads?.() ?? [];
     for (const p of list) if (p && !this.pads.some((q) => q.index === p.index)) this.connect(p);
     for (const info of [...this.pads]) {
@@ -171,6 +176,7 @@ export class Devices {
         if (down && this.capture) {
           const c = this.capture;
           this.capture = null;
+          this.captured = true;
           c('pad', i);
           return;
         }

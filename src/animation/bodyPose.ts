@@ -27,6 +27,8 @@ export class ArmTarget {
   curl = 0.3;
   spread = 0;
   shrug = 0;
+  /** 1 lets the palm rest on the head; otherwise hands keep clear of it. */
+  onHead = 0;
 }
 
 /**
@@ -79,6 +81,7 @@ export class BodyPose {
       h.curl = lerp(ha.curl, hb.curl, t);
       h.spread = lerp(ha.spread, hb.spread, t);
       h.shrug = lerp(ha.shrug, hb.shrug, t);
+      h.onHead = lerp(ha.onHead, hb.onHead, t);
     }
     return this;
   }
@@ -228,6 +231,8 @@ function solveLeg(rig: Rig, pose: BodyPose, s: Side): void {
   rig.updateBone(q.toe);
 }
 
+const HEAD_CLEARANCE = 0.25;
+
 function solveArm(rig: Rig, pose: BodyPose, s: Side, chestQ: Quaternion): void {
   const q = rig.b[s];
   const a = pose.arm[s];
@@ -238,6 +243,12 @@ function solveArm(rig: Rig, pose: BodyPose, s: Side, chestQ: Quaternion): void {
   rig.updateBone(q.upperarm);
   const target = new Vector3(a.pos.x * m, a.pos.y, a.pos.z).multiplyScalar(L).applyQuaternion(chestQ).add(rig.pos[q.upperarm]!);
   if (a.worldW > 0) target.lerp(a.world, a.worldW);
+  // Hands never pass through the skull: slide the wrist round a sphere that leaves room for the palm.
+  const skull = _c.set(0, 0.1, 0.03).applyQuaternion(rig.world[rig.b.head]!).add(rig.pos[rig.b.head]!);
+  _t.subVectors(target, skull);
+  const near = _t.length();
+  const clear = HEAD_CLEARANCE - 0.09 * a.onHead;
+  if (near < clear) target.copy(skull).addScaledVector(_t.lengthSq() > 1e-6 ? _t.normalize() : _t.set(m, 0, 0).applyQuaternion(chestQ), clear);
   _t.subVectors(target, rig.pos[q.upperarm]!).applyQuaternion(_q.copy(chestQ).invert()).divideScalar(L);
   const lift = clamp(_t.y * 0.38 + 0.12, 0, 0.5) + a.shrug;
   const fwd = clamp(_t.z * 0.28, -0.15, 0.3);
@@ -265,11 +276,15 @@ function solveArm(rig: Rig, pose: BodyPose, s: Side, chestQ: Quaternion): void {
   rig.updateBone(q.twist);
   rig.setWorld(q.hand, handQ);
   const curlAxis = _c.crossVectors(rig.handDir[s], rig.palm[s]).normalize().clone();
+  // A fist closes the thumb across the fingers, not alongside them.
+  const thumbChain = q.fingers[0]!;
+  const across = _d.subVectors(rig.restPos[q.fingers[4]![0]!]!, rig.restPos[q.fingers[1]![0]!]!).normalize().addScaledVector(rig.palm[s], 0.9);
+  const thumbAxis = new Vector3().subVectors(rig.restPos[thumbChain[2]!]!, rig.restPos[thumbChain[0]!]!).cross(across).normalize();
   q.fingers.forEach((chain, fi) => {
     chain.forEach((bone, k) => {
       const thumb = fi === 0;
-      const amount = thumb ? a.curl * [0.25, 0.4, 0.5][k]! : a.curl * [1.15, 1.45, 0.9][k]! * (1 + (fi - 2) * 0.05);
-      rig.local[bone]!.setFromAxisAngle(curlAxis, amount);
+      const amount = thumb ? a.curl * [0.3, 0.45, 0.6][k]! : a.curl * [1.15, 1.45, 0.9][k]! * (1 + (fi - 2) * 0.05);
+      rig.local[bone]!.setFromAxisAngle(thumb ? thumbAxis : curlAxis, amount);
       if (k === 0 && a.spread !== 0) rig.local[bone]!.premultiply(_q.setFromAxisAngle(rig.palm[s], (fi - 2) * 0.11 * a.spread * (thumb ? 1.8 : 1) * spreadSign(rig, s)));
       rig.updateBone(bone);
     });
