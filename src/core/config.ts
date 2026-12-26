@@ -99,8 +99,8 @@ export const SHOT = {
   /** Speed at power 0, 1/3, 2/3 and 1 (weak / controlled / strong / maximum). */
   speedCurve: [11, 19, 26.5, 33.5],
   /** One-sigma placement error in metres at the goal, before modifiers. */
-  dispersionBase: 0.07,
-  dispersionPower: 0.4,
+  dispersionBase: 0.12,
+  dispersionPower: 0.55,
   dispersionPowerExponent: 2.4,
   /** Errors are truncated at this many sigma: no freak results. */
   dispersionClamp: 2.2,
@@ -109,6 +109,8 @@ export const SHOT = {
   weakFootPenalty: 0.6,
   fatiguePenalty: 0.35,
   timing: {
+    /** Perfect press, seconds relative to boot-ball contact. Early enough that the whole window precedes contact. */
+    ideal: -0.035,
     excellent: 0.035,
     good: 0.075,
     poor: 0.14,
@@ -154,12 +156,25 @@ export const KEEPER: {
   shuffleSpeed: 1.5,
   maxLateral: 1.6,
   levels: {
-    beginner: { label: 'Beginner', reaction: [0.35, 0.5], diveSpeed: 3.3, anticipate: 0.35, reading: 0.05, trackingError: 0.34, holdCentre: 0.2, catchSkill: 0.2 },
-    amateur: { label: 'Amateur', reaction: [0.28, 0.4], diveSpeed: 3.7, anticipate: 0.45, reading: 0.15, trackingError: 0.25, holdCentre: 0.15, catchSkill: 0.35 },
-    professional: { label: 'Professional', reaction: [0.22, 0.32], diveSpeed: 4.1, anticipate: 0.55, reading: 0.3, trackingError: 0.17, holdCentre: 0.12, catchSkill: 0.5 },
-    worldClass: { label: 'World class', reaction: [0.17, 0.26], diveSpeed: 4.45, anticipate: 0.6, reading: 0.45, trackingError: 0.12, holdCentre: 0.1, catchSkill: 0.65 },
-    elite: { label: 'Elite', reaction: [0.15, 0.23], diveSpeed: 4.7, anticipate: 0.65, reading: 0.58, trackingError: 0.09, holdCentre: 0.09, catchSkill: 0.75 },
+    beginner: { label: 'Beginner', reaction: [0.35, 0.5], diveSpeed: 3.7, anticipate: 0.5, reading: 0.05, trackingError: 0.34, holdCentre: 0.2, catchSkill: 0.2 },
+    amateur: { label: 'Amateur', reaction: [0.28, 0.4], diveSpeed: 4.1, anticipate: 0.6, reading: 0.22, trackingError: 0.25, holdCentre: 0.13, catchSkill: 0.35 },
+    professional: { label: 'Professional', reaction: [0.22, 0.32], diveSpeed: 4.6, anticipate: 0.7, reading: 0.42, trackingError: 0.17, holdCentre: 0.09, catchSkill: 0.5 },
+    worldClass: { label: 'World class', reaction: [0.17, 0.26], diveSpeed: 4.95, anticipate: 0.73, reading: 0.58, trackingError: 0.12, holdCentre: 0.07, catchSkill: 0.65 },
+    elite: { label: 'Elite', reaction: [0.15, 0.23], diveSpeed: 5.25, anticipate: 0.76, reading: 0.72, trackingError: 0.09, holdCentre: 0.06, catchSkill: 0.75 },
   },
 };
 
 export const RULES = { rounds: 5 } as const;
+
+/** Seconds spent in the scripted states of one penalty. All of them can be skipped. */
+export const PACING = {
+  intro: 4.5,
+  selection: 2.2,
+  keeperPreparation: 1.3,
+  reaction: 3.4,
+  scoreboard: 2.4,
+  /** A human who does nothing eventually has to shoot. */
+  readyTimeout: 25,
+  /** Latest time after contact at which a penalty is still undecided. */
+  resolveTimeout: 6,
+} as const;

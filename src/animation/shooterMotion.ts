@@ -360,7 +360,10 @@ export class ShooterMotion {
     for (const s of ['L', 'R'] as const) {
       const a = p.arm[s];
       const side = -lat(s); // facing -z, the character's left is world -x
-      const reach = (BALL.radius + 0.028) / 1;
+      const reach = BALL.radius + 0.028;
+      // Free arms hang under the shoulders however far the torso is folded.
+      const fold = 1.35 * down;
+      a.pos.set(0.24, -0.9 * Math.cos(fold), 0.9 * Math.sin(fold) + 0.06);
       a.world.set(held.x + side * reach, held.y + 0.045, held.z + 0.075 - side * turn * 0.05);
       a.worldW = 1 - release;
       a.palm.set(-side, 0, -0.1);
@@ -436,9 +439,9 @@ export class ShooterMotion {
       at(-0.035, -0.29, 0.07, 0.06),
       [0, hit.pos.x, hit.pos.y, hit.pos.z],
       at(0.035, 0.28, 0.05, -0.02),
-      at(0.1, 0.62, 0.36 * high, -0.08),
-      at(0.19, 0.74, 0.68 * high, -0.16),
-      at(0.34, 0.62, 0.42 * high, -0.14),
+      at(0.1, 0.78, 0.36 * high, -0.08),
+      at(0.19, 1.0, 0.72 * high, -0.18),
+      at(0.34, 0.86, 0.45 * high, -0.16),
       [LANDING, end.pos.x, end.pos.y, end.pos.z],
     ]).sample(tau);
     f.pos.set(path[0]!, path[1]!, path[2]!);

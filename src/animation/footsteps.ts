@@ -114,8 +114,8 @@ export class StepPlan {
         bx = lerp(cur.x, next.x, e);
         bz = lerp(cur.z, next.z, e);
         const stride = Math.hypot(next.x - cur.x, next.z - cur.z);
-        const lift = (lerp(0.05, 0.2, run) + 0.035 * Math.min(1, stride)) * Math.pow(bump(0, 1, u), 0.9);
-        const recover = lerp(0.55, 1.15, run) * bump(0, 0.75, u) * clamp(stride, 0, 1);
+        const lift = (lerp(0.05, 0.2, run) + 0.035 * Math.min(1, stride)) * Math.pow(bump(0, 1, u), 0.9) * (along < 0 ? 0.5 : 1);
+        const recover = lerp(0.55, 1.15, run) * bump(0, 0.75, u) * clamp(stride, 0, 1) * (along < 0 ? 0.4 : 1);
         const pitch = push * (1 - ramp(0, 0.5, u)) + recover * 0.55 + strike * ramp(0.62, 1, u);
         placeFoot(rig, f, s, bx, lift, bz, lerp(cur.yaw, next.yaw, smooth(u)), pitch);
         f.toeBend *= 1 - ramp(0.05, 0.4, u);

@@ -52,6 +52,7 @@ export class PhysicsWorld {
   private readonly force = new Vector3();
   private readonly before = new Vector3();
   private netContact = false;
+  private readonly parts: KinematicPart[] = [];
 
   constructor() {
     this.world = new RAPIER.World({ x: 0, y: -PHYSICS.gravity, z: 0 });
@@ -100,7 +101,18 @@ export class PhysicsWorld {
       body,
     );
     this.tags.set(collider.handle, { kind: 'keeper', part: name });
-    return { name, body, collider };
+    const part = { name, body, collider };
+    this.parts.push(part);
+    return part;
+  }
+
+  /** Remove every keeper capsule, ready for the other goalkeeper. */
+  clearKinematic(): void {
+    for (const p of this.parts) {
+      this.tags.delete(p.collider.handle);
+      this.world.removeRigidBody(p.body);
+    }
+    this.parts.length = 0;
   }
 
   /** Teleport and hold the ball. Only valid between penalties or while a character carries it. */
