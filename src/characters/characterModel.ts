@@ -85,7 +85,7 @@ export class CharacterModel {
       skin: () =>
         new MeshPhysicalMaterial({ map: skin, roughness: 0.52, normalMap: d.pores, normalScale: scale(0.16), clearcoat: 0.14, clearcoatRoughness: 0.42, sheen: 0.35, sheenColor: new Color(0.55, 0.2, 0.13), sheenRoughness: 0.55 }),
       eyes: () => new MeshPhysicalMaterial({ map: eye, roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.04, alphaTest: 0.5 }),
-      hair: () => new MeshStandardMaterial({ map: hair, color: tint.clone().multiplyScalar(2.6), roughness: 0.62, alphaTest: 0.42, side: DoubleSide }),
+      hair: () => new MeshStandardMaterial({ map: hair, color: tint.clone().multiplyScalar(2.6), roughness: 0.62, alphaTest: 0.2, side: DoubleSide }),
       brows: () => new MeshStandardMaterial({ map: brows, color: tint.clone().multiplyScalar(1.6), roughness: 0.8, transparent: true, depthWrite: false }),
       lashes: () => new MeshStandardMaterial({ map: lashes, color: 0x0b0806, roughness: 0.8, transparent: true, depthWrite: false, side: DoubleSide }),
       jersey: () => cloth(jerseyTexture(team, kit, profile.name, profile.number, extras.jerseyBox), d.knit, 0.3),

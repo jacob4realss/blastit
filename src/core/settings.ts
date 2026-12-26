@@ -1,0 +1,58 @@
+import type { Volumes } from '../audio/audio';
+import { defaultControls, type ControlSettings } from '../controls/devices';
+import type { QualityName } from '../rendering/quality';
+
+export interface HudToggles {
+  reticle: boolean;
+  accuracy: boolean;
+  power: boolean;
+  timing: boolean;
+  scoreboard: boolean;
+  hints: boolean;
+}
+export interface Settings {
+  quality: QualityName;
+  dynamicResolution: boolean;
+  camera: 'shooter' | 'broadcast';
+  assist: number;
+  replays: boolean;
+  volumes: Volumes;
+  hud: HudToggles;
+  controls: ControlSettings;
+}
+
+const KEY = 'penalty-sim.settings.v1';
+export const defaults = (): Settings => ({
+  quality: 'high',
+  dynamicResolution: true,
+  camera: 'shooter',
+  assist: 0,
+  replays: true,
+  volumes: { master: 0.8, crowd: 0.7, effects: 0.9, interface: 0.7 },
+  hud: { reticle: true, accuracy: true, power: true, timing: true, scoreboard: true, hints: true },
+  controls: defaultControls(),
+});
+
+/** Saved values over defaults, so settings from an older version never lose new fields. */
+function merge<T>(base: T, saved: unknown): T {
+  if (typeof base !== 'object' || base === null) return (typeof saved === typeof base ? saved : base) as T;
+  if (typeof saved !== 'object' || saved === null) return base;
+  const out = (Array.isArray(base) ? [...base] : { ...base }) as Record<string, unknown>;
+  for (const k of Object.keys(out)) out[k] = merge(out[k], (saved as Record<string, unknown>)[k]);
+  return out as T;
+}
+
+export function loadSettings(): Settings {
+  try {
+    return merge(defaults(), JSON.parse(localStorage.getItem(KEY) ?? 'null'));
+  } catch {
+    return defaults();
+  }
+}
+export function saveSettings(s: Settings): void {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(s));
+  } catch {
+    // Private windows may refuse storage; the session still works.
+  }
+}

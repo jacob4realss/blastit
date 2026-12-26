@@ -123,6 +123,11 @@ export class GoalNet {
     this.asleep = true;
   }
 
+  /** The natural hang of the undisturbed net. */
+  get resting(): Float32Array {
+    return this.settled;
+  }
+
   reset(): void {
     this.pos.set(this.settled);
     this.prev.set(this.settled);
