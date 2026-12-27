@@ -57,7 +57,7 @@ describe('timed finish', () => {
 
 describe('shot model', () => {
   const p = TEAMS[0].takers[0]!;
-  const base: ShotIntent = { aim: { x: 2.8, y: 1.6 }, power: 0.6, finesse: false, chip: false, timing: 'excellent', aimMotion: 0, pressure: 0.2, fatigue: 0, weakFoot: false };
+  const base: ShotIntent = { aim: { x: 2.8, y: 1.6 }, power: 0.6, finesse: false, chip: false, timing: 'excellent', composure: null, aimMotion: 0, pressure: 0.2, fatigue: 0, weakFoot: false };
   it('charges risk for power, pressure, haste and poor timing', () => {
     const d = dispersion(p, base);
     expect(dispersion(p, { ...base, power: 1 })).toBeGreaterThan(d);

@@ -1,9 +1,10 @@
 import { Vector3 } from 'three';
 import type { StrikeKind } from '../animation/shooterMotion';
-import { AIM, BALL, PHYSICS, SHOT } from '../core/config';
+import { AIM, BALL, COMPOSURE, PHYSICS, SHOT } from '../core/config';
 import { solveLaunch } from '../physics/trajectory';
 import { clamp, lerp, sampleCurve } from '../utils/math';
 import type { Rng } from '../utils/rng';
+import { placementError } from './composureRing';
 import type { PlayerProfile } from './teams';
 
 export type ShotType = 'instep' | 'power' | 'placement' | 'finesse' | 'lowDriven' | 'panenka';
@@ -23,7 +24,10 @@ export interface ShotIntent {
   power: number;
   finesse: boolean;
   chip: boolean;
+  /** Classic mode only; always 'none' with the ring. */
   timing: TimingGrade;
+  /** Captured ring size 0..1, or null in classic mode. The two systems never apply together. */
+  composure: number | null;
   /** 0..1 speed of the reticle at contact. */
   aimMotion: number;
   /** 0..1 how much this kick matters. */
@@ -74,6 +78,15 @@ export const unease = (p: PlayerProfile, pressure: number): number => clamp(0.25
 /** One-sigma placement error at the goal. The same number drives the on-screen accuracy circle. */
 export function dispersion(p: PlayerProfile, i: ShotIntent): number {
   const skill = 0.45 * p.accuracy + 0.35 * p.penalty + 0.2 * p.technique;
+  if (i.composure !== null) {
+    // Occasion and temperament already act through the ring's pace, so they are not charged for again here.
+    const hard = clamp((i.power - COMPOSURE.powerFrom) / (1 - COMPOSURE.powerFrom), 0, 1);
+    const limit =
+      placementError(i.composure) * lerp(1, 0.8, skill) +
+      COMPOSURE.powerError * Math.pow(hard, COMPOSURE.powerExponent) * lerp(1.25, 0.7, skill) * TYPE_DISPERSION[classifyShot(i)];
+    // The kick lands anywhere in a circle of radius `limit` with equal chance; half the radius is its deviation per axis.
+    return (limit / 2) * (1 + SHOT.fatiguePenalty * i.fatigue) * (1 + (i.weakFoot ? SHOT.weakFootPenalty : 0)) + SHOT.aimMotionPenalty * i.aimMotion;
+  }
   const raw = SHOT.dispersionBase + SHOT.dispersionPower * Math.pow(i.power, SHOT.dispersionPowerExponent);
   return (
     raw *
@@ -100,9 +113,12 @@ export function strikeBall(p: PlayerProfile, i: ShotIntent, from: Vector3, foot:
   const c = SHOT.dispersionClamp;
   const intended = new Vector3(i.aim.x, i.aim.y, 0);
   const target = intended.clone();
-  target.x += rng.gauss(c) * sigma;
+  const ring = i.composure !== null;
+  const angle = ring ? rng.range(0, Math.PI * 2) : 0;
+  const miss = ring ? 2 * sigma * Math.sqrt(rng.next()) : 0;
+  target.x += ring ? Math.cos(angle) * miss : rng.gauss(c) * sigma;
   // Leaning back under a big swing sends hard shots high more often than low.
-  target.y += rng.gauss(c) * sigma * 0.85 + Math.max(0, i.power - 0.8) * sigma * 1.2;
+  target.y += (ring ? Math.sin(angle) * miss : rng.gauss(c) * sigma * 0.85) + Math.max(0, i.power - 0.8) * sigma * 1.2;
   target.y = Math.max(target.y, AIM.minHeight);
 
   let speed = shotSpeed(p, i);

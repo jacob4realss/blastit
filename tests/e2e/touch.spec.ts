@@ -44,10 +44,12 @@ test('a phone can aim, charge, kick and dive', async ({ page }) => {
   await touch('touchStart', [[190, 195], k]);
   await run(0.7);
   // Lift only the kicking thumb.
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 190, y: 195, id: 0 }] });
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [{ x: k[0], y: k[1], id: 1 }] });
   await run(10, 'g.match.penalty.sinceStrike >= 0');
-  const shot = await page.evaluate(() => { const p = (window as any).game.match.penalty; return { power: p.power, x: p.shot.intended.x }; });
+  const shot = await page.evaluate(() => { const p = (window as any).game.match.penalty; return { power: p.power, ring: p.ring.captured, timing: p.timing, x: p.shot.intended.x }; });
   expect(shot.power).toBeGreaterThan(0.4);
+  expect(shot.ring.quality).toBeCloseTo(1 - shot.ring.size);
+  expect(shot.timing).toBe('none');
   expect(shot.x).toBeGreaterThan(1);
   await touch('touchEnd', []);
 

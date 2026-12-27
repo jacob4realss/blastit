@@ -5,7 +5,7 @@ export const AXES = ['left', 'right', 'up', 'down', 'startLeft', 'startRight'] a
 export type Axis = (typeof AXES)[number];
 
 export const ACTION_LABEL: Record<Action | Axis, string> = {
-  kick: 'Kick / timed finish (keeper: dive)',
+  kick: 'Kick: press on green, hold for power (keeper: dive)',
   finesse: 'Finesse modifier',
   chip: 'Panenka modifier',
   slow: 'Slow run-up',

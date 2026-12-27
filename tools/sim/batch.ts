@@ -19,7 +19,7 @@ for (const difficulty of levels) {
   for (let i = 0; i < n; i++) {
     try {
       let last = performance.now();
-      const r = await play({ seed: i + from, difficulty, onTick: () => { const now = performance.now(); worst = Math.max(worst, now - last); last = now; ticks++; } });
+      const r = await play({ seed: i + from, difficulty, timing: process.env.TIMING === 'classic' ? 'classic' : 'ring', onTick: () => { const now = performance.now(); worst = Math.max(worst, now - last); last = now; ticks++; } });
       out[r.result.outcome]!++;
       speed += r.result.kmh / 3.6;
       sigma += r.result.shot.sigma;

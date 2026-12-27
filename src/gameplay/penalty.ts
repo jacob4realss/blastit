@@ -2,7 +2,7 @@ import { Vector3 } from 'three';
 import { KeeperMotion } from '../animation/keeperMotion';
 import { ShooterMotion, type Reaction } from '../animation/shooterMotion';
 import { Rig, type RigData } from '../characters/rig';
-import { BALL, GOAL, KEEPER, PACING, PHYSICS, SHOT, type KeeperTuning } from '../core/config';
+import { BALL, GOAL, KEEPER, PACING, PHYSICS, SHOT, type KeeperTuning, type ShotTiming } from '../core/config';
 import { KeeperBody } from '../goalkeeper/keeperBody';
 import { BallTracker, observe, type KeeperView } from '../goalkeeper/perception';
 import type { Contact, PhysicsWorld } from '../physics/world';
@@ -11,6 +11,7 @@ import { Emitter } from '../utils/emitter';
 import type { Rng } from '../utils/rng';
 import { AimController } from './aim';
 import type { KeeperCommand, ShooterCommand } from './commands';
+import { ComposureRing, composureRating, cycleDuration, type Capture, type Moment } from './composureRing';
 import { dispersion, gradeTiming, strikeBall, strikeFor, classifyShot, unease, type Shot, type ShotIntent, type TimingGrade } from './shotModel';
 import type { KickOutcome } from './shootout';
 import type { PlayerProfile } from './teams';
@@ -52,6 +53,8 @@ export interface PenaltyResult {
   shot: Shot;
   timing: TimingGrade;
   timingError: number | null;
+  /** What the ring gave, null in classic mode. */
+  composure: Capture | null;
   power: number;
   caught: boolean;
   /** Where the ball was when it was decided. */
@@ -65,6 +68,7 @@ export interface PenaltyEvents {
   whistle: undefined;
   footstep: { x: number; z: number; strength: number };
   timing: { grade: TimingGrade | 'late'; error: number };
+  composure: Capture;
   strike: Shot;
   contact: Contact;
   dive: { dir: number };
@@ -82,6 +86,8 @@ export interface PenaltySetup {
   pressure: number;
   fatigue: number;
   assist: number;
+  shotTiming: ShotTiming;
+  moment: Moment;
 }
 
 export const SPOT = new Vector3(0, BALL.radius, GOAL.spotZ);
@@ -105,6 +111,8 @@ export class Penalty {
   /** Seconds since the strike. */
   sinceStrike = -1;
   startOffset = 0;
+  /** Null in classic mode. Private to the taker: the goalkeeper never receives it. */
+  readonly ring: ComposureRing | null;
   readonly unease: number;
   private readonly body: KeeperBody;
   private readonly eyes = new BallTracker();
@@ -124,6 +132,7 @@ export class Penalty {
     this.shooter = new ShooterMotion(new Rig(setup.takerRig), taker.foot, taker.style, this.spot);
     this.keeper = new KeeperMotion(new Rig(setup.keeperRig));
     this.unease = unease(taker, setup.pressure);
+    this.ring = setup.shotTiming === 'ring' ? new ComposureRing(cycleDuration(composureRating(taker.composure), setup.moment)) : null;
     this.shooter.tension = this.unease;
     this.shooter.lookAt.set(0, 1.2, 0);
     world.clearKinematic();
@@ -158,8 +167,9 @@ export class Penalty {
     return this.state === 'BALL_FLIGHT' || this.state === 'GOALKEEPER_REACTION';
   }
 
+  /** Before the press the ring counts as its best, so the accuracy circle shows what the kick could be. */
   intent(finesse: boolean, chip: boolean): ShotIntent {
-    return { aim: this.aim.point, power: this.power, finesse, chip, timing: this.timing, aimMotion: this.aim.motion, pressure: this.setup.pressure, fatigue: this.setup.fatigue, weakFoot: false };
+    return { aim: this.aim.point, power: this.power, finesse, chip, timing: this.timing, composure: this.ring ? (this.ring.captured?.size ?? 0) : null, aimMotion: this.aim.motion, pressure: this.setup.pressure, fatigue: this.setup.fatigue, weakFoot: false };
   }
 
   /** What the goalkeeper can see right now. */
@@ -182,7 +192,8 @@ export class Penalty {
   }
 
   private updateShooter(c: ShooterCommand, dt: number): void {
-    const { shooter, aim, setup } = this;
+    const { shooter, aim, setup, ring } = this;
+    ring?.update(dt);
     const steady = this.state === 'POWER_CHARGING' || this.state === 'RUN_UP' || this.state === 'FOOT_PLANT';
     const aimable = this.canShoot || steady;
     if (aimable) aim.update(dt, c.aimX, c.aimY, this.unease * (0.5 + 0.7 * this.power), setup.assist);
@@ -197,6 +208,7 @@ export class Penalty {
       case 'GOALKEEPER_PREPARATION':
         if (this.stateTime >= PACING.keeperPreparation) {
           this.events.emit('whistle', undefined);
+          ring?.activate();
           this.go('READY');
         }
         break;
@@ -207,23 +219,29 @@ export class Penalty {
           shooter.setMark(this.startOffset);
         }
         const aiming = Math.hypot(c.aimX, c.aimY) > 0.02;
-        if (c.kick) this.go('POWER_CHARGING');
+        // With the ring only a fresh press counts: a button already held down when READY arrives selects nothing.
+        if (ring ? c.kickPressedAgo !== null : c.kick) {
+          const got = ring?.captureComposure(c.kickPressedAgo!);
+          this.go('POWER_CHARGING');
+          if (got) this.events.emit('composure', got);
+        }
         else if (aiming && this.state === 'READY') this.go('AIMING');
         else if (!aiming && this.state === 'AIMING') this.go('READY');
         break;
       }
       case 'POWER_CHARGING':
         this.power = Math.min(1, this.power + dt / SHOT.maxCharge);
-        if (!c.kick || this.power >= 1) {
+        if (!c.kick || (!ring && this.power >= 1)) {
           this.charged = true;
           const type = classifyShot(this.intent(c.finesse, c.chip));
           shooter.startRunUp(this.power, strikeFor(type), Math.atan2(aim.point.x, GOAL.spotZ));
+          ring?.fadeOut();
           this.go('RUN_UP');
         }
         break;
       case 'RUN_UP':
       case 'FOOT_PLANT':
-        if (c.kickPressedAgo !== null && this.timing === 'none' && !(this.charged && this.stateTime < 0.05 && this.state === 'RUN_UP')) {
+        if (!ring && c.kickPressedAgo !== null && this.timing === 'none' && !(this.charged && this.stateTime < 0.05 && this.state === 'RUN_UP')) {
           const tau = shooter.tau - c.kickPressedAgo * shooter.tempo;
           const grade = gradeTiming(tau);
           if (grade) {
@@ -239,7 +257,7 @@ export class Penalty {
         this.go('BALL_FLIGHT');
         break;
       default:
-        if (c.kickPressedAgo !== null && this.sinceStrike >= 0 && this.sinceStrike < 0.2 && this.timing === 'none' && this.timingError === null) {
+        if (!ring && c.kickPressedAgo !== null && this.sinceStrike >= 0 && this.sinceStrike < 0.2 && this.timing === 'none' && this.timingError === null) {
           // Too late: the ball has gone, and it stays exactly where it was going.
           this.timingError = this.sinceStrike;
           this.events.emit('timing', { grade: 'late', error: this.sinceStrike });
@@ -260,6 +278,7 @@ export class Penalty {
 
     if (shooter.contact && this.state === 'FOOT_PLANT') {
       aim.locked = true;
+      ring?.hide();
       this.shot = strikeBall(setup.taker, intent, this.spot, setup.taker.foot, setup.rng);
       setup.world.launch(this.shot.velocity, this.shot.spin);
       this.sinceStrike = 0;
@@ -363,7 +382,7 @@ export class Penalty {
 
   private resolve(outcome: KickOutcome): void {
     const { world } = this.setup;
-    this.result = { outcome, shot: this.shot!, timing: this.timing, timingError: this.timingError, power: this.power, caught: this.caught, end: world.ballPos.clone(), kmh: this.shot!.velocity.length() * 3.6 };
+    this.result = { outcome, shot: this.shot!, timing: this.timing, timingError: this.timingError, composure: this.ring?.captured ?? null, power: this.power, caught: this.caught, end: world.ballPos.clone(), kmh: this.shot!.velocity.length() * 3.6 };
     this.go('SAVE_OR_GOAL_RESOLUTION');
     this.events.emit('resolved', this.result);
   }

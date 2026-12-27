@@ -19,6 +19,7 @@ const person = (m: Match, role: 'p1' | 'p2'): PlayerInput => {
     const s = targetToStick(side * 2.8, 1.2);
     i.shoot.aimX = s.x;
     i.shoot.aimY = s.y;
+    i.shoot.kickPressedAgo = p.canShoot && p.stateTime > 0.8 ? 0 : null;
     i.shoot.kick = p.canShoot ? p.stateTime > 0.8 : p.state === 'POWER_CHARGING' && p.power < 0.55;
   }
   if (m.controller('keeper') === role && p.sinceStrike > 0.05 && !p.keeper.dive) i.keep.dive = { x: m.history.length % 3 ? 2 : -2, y: 0.8 };

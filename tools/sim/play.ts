@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
-import { KEEPER, PHYSICS, type Difficulty } from '../../src/core/config';
+import { KEEPER, PHYSICS, type Difficulty, type ShotTiming } from '../../src/core/config';
 import type { RigData } from '../../src/characters/rig';
 import { idleKeeper, idleShooter, type KeeperCommand, type ShooterCommand } from '../../src/gameplay/commands';
+import type { Moment } from '../../src/gameplay/composureRing';
 import { Penalty, type PenaltyResult } from '../../src/gameplay/penalty';
 import { ShooterBrain } from '../../src/gameplay/shooterBrain';
 import { TEAMS, type PlayerProfile } from '../../src/gameplay/teams';
@@ -20,6 +21,8 @@ export interface PlayOptions {
   taker?: PlayerProfile;
   memory?: KeeperMemory;
   pressure?: number;
+  timing?: ShotTiming;
+  moment?: Moment;
   shoot?: (p: Penalty, dt: number) => ShooterCommand;
   keep?: (p: Penalty) => KeeperCommand;
   onTick?: (p: Penalty) => void;
@@ -39,11 +42,11 @@ export async function play(o: PlayOptions): Promise<Played> {
   const taker = o.taker ?? TEAMS[o.seed % 2]!.takers[(o.seed >> 1) % 5]!;
   const tuning = KEEPER.levels[o.difficulty ?? 'professional'];
   const world = new PhysicsWorld();
-  const p = new Penalty({ world, takerRig: rig(taker.body), keeperRig: rig('keeper_a'), taker, keeperTuning: tuning, rng, pressure: o.pressure ?? 0.4, fatigue: 0, assist: 0 });
+  const p = new Penalty({ world, takerRig: rig(taker.body), keeperRig: rig('keeper_a'), taker, keeperTuning: tuning, rng, pressure: o.pressure ?? 0.4, fatigue: 0, assist: 0, shotTiming: o.timing ?? 'ring', moment: o.moment ?? 'normal' });
   const brain = new KeeperBrain(tuning, rng, o.memory ?? new KeeperMemory());
   const ai = new ShooterBrain(rng, o.skill ?? 0.6);
   brain.newKick();
-  ai.newKick(taker, o.pressure ?? 0.4);
+  ai.newKick(taker, o.pressure ?? 0.4, p.ring !== null);
   p.skipPreparation();
   let diveAt: number | null = null;
   const contacts: string[] = [];
@@ -53,7 +56,7 @@ export async function play(o: PlayOptions): Promise<Played> {
     let s = idleShooter();
     if (o.shoot) s = o.shoot(p, PHYSICS.dt);
     else if (p.canShoot || p.state === 'POWER_CHARGING' || p.state === 'RUN_UP' || p.state === 'FOOT_PLANT')
-      s = ai.update(PHYSICS.dt, { phase: p.canShoot ? 'waiting' : p.state === 'POWER_CHARGING' ? 'charging' : 'runup', power: p.power, toContact: p.shooter.timeToContact, keeperX: p.keeper.x, keeperDive: p.keeper.dive?.dir ?? 0 });
+      s = ai.update(PHYSICS.dt, { phase: p.canShoot ? 'waiting' : p.state === 'POWER_CHARGING' ? 'charging' : 'runup', power: p.power, toContact: p.shooter.timeToContact, ring: p.ring && !p.ring.captured ? p.ring.toSmallest : null, keeperX: p.keeper.x, keeperDive: p.keeper.dive?.dir ?? 0 });
     const k = o.keep ? o.keep(p) : p.state === 'GOALKEEPER_PREPARATION' ? idleKeeper() : brain.update(PHYSICS.dt, p.view(), taker.name, p.keeper.x);
     p.tick(s, k);
     o.onTick?.(p);

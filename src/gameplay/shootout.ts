@@ -1,4 +1,5 @@
 import { RULES } from '../core/config';
+import type { Moment } from './composureRing';
 
 export type KickOutcome = 'goal' | 'saved' | 'woodwork' | 'missed';
 
@@ -61,6 +62,13 @@ export class Shootout {
     const s = new Shootout(this.first, this.rounds, this.suddenOnly);
     s.kicks.push(...this.kicks, { team: this.next, taker: 0, outcome });
     return s.winner;
+  }
+  /** The next kick in the terms that set the composure ring's pace. */
+  moment(): Moment {
+    if (this.suddenDeath) return 'suddenDeath';
+    const s = this.stakes();
+    if (s.losesIfMissed) return 'mustScore';
+    return s.winsIfScored || this.kicks.length >= this.regulation * 2 - 2 ? 'final' : 'normal';
   }
   /** 0..1 pressure on the next kick. */
   pressure(): number {

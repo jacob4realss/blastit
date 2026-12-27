@@ -7,7 +7,7 @@ import { script } from './script';
 const rate = async (shots: (i: number) => ReturnType<typeof script>) => {
   let goals = 0;
   const n = 26;
-  for (let i = 0; i < n; i++) goals += (await play({ seed: 100 + i, difficulty: 'worldClass', taker: TEAMS[0].takers[1]!, shoot: shots(i) })).result.outcome === 'goal' ? 1 : 0;
+  for (let i = 0; i < n; i++) goals += (await play({ seed: 100 + i, difficulty: 'worldClass', taker: TEAMS[0].takers[1]!, timing: 'classic', shoot: shots(i) })).result.outcome === 'goal' ? 1 : 0;
   return goals / n;
 };
 

@@ -26,7 +26,7 @@ else {
     .start()
     .then(() => {
       const mode = query.get('mode') as Mode | null;
-      if (mode) game.startMatch({ mode, difficulty: 'professional', home: 0, first: 0, suddenOnly: false, rounds: 5, assist: 0, seed: Number(query.get('seed') ?? 1), replays: !query.has('noreplay'), intro: !query.has('nointro') });
+      if (mode) game.startMatch({ mode, difficulty: 'professional', home: 0, first: 0, suddenOnly: false, rounds: 5, assist: 0, seed: Number(query.get('seed') ?? 1), replays: !query.has('noreplay'), intro: !query.has('nointro'), shotTiming: query.get('timing') === 'classic' ? 'classic' : game.settings.shotTiming });
       document.title = query.has('debug') ? 'ready' : 'Eleven Metres';
     })
     .catch((e: Error) => {

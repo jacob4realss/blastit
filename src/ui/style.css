@@ -35,12 +35,14 @@ body { touch-action: none; -webkit-touch-callout: none; -webkit-user-select: non
 .tb.next, .tb.angle { right: calc(124px + var(--r)); bottom: calc(24px + var(--b0)); }
 .tb.pause { right: calc(14px + var(--r)); top: calc(12px + env(safe-area-inset-top, 0px)); min-width: 48px; padding: 0; }
 .touch .pause, .touch[data-mode=shoot] :is(.move, .kick, .finesse, .panenka), .touch[data-mode=keep] .zone, .touch[data-mode=skip] .skip, .touch[data-mode=replay] :is(.skip, .angle), .touch[data-mode=taker] :is(.next, .ok) { display: block; }
-.touching .meter { left: calc(24px + env(safe-area-inset-left, 0px)); translate: none; bottom: 30px; width: min(320px, calc(100vw - 290px)); pointer-events: none; }
-.touching .chip { bottom: 150px; }
+.touching .meter { left: calc(24px + env(safe-area-inset-left, 0px)); right: auto; bottom: 22px; width: min(280px, 32vw); pointer-events: none; }
+.touching .chip { left: calc(24px + env(safe-area-inset-left, 0px)); right: auto; bottom: 74px; }
+.touching .tip { bottom: calc(20px + env(safe-area-inset-bottom, 0px)); left: calc(24px + env(safe-area-inset-left, 0px)); right: auto; }
 .touching .card { bottom: 84px; }
 @media (orientation: portrait) {
-  .touching .meter { bottom: 190px; width: calc(100vw - 48px); }
-  .touching .chip { bottom: 250px; }
+  .touching .meter { bottom: 170px; width: calc(100vw - 48px); }
+  .touching .chip { bottom: 222px; }
+  .touching .tip { bottom: 170px; }
   .touching .board { left: 14px; translate: none; }
   .touching .banner { bottom: 240px; }
 }
@@ -117,14 +119,17 @@ body { touch-action: none; -webkit-touch-callout: none; -webkit-user-select: non
 .banner.bad strong { color: var(--bad); }
 .banner.stake strong { color: var(--warn); font-size: clamp(2rem, 5vw, 4rem); }
 .banner.intro strong { font-size: clamp(2rem, 5.4vw, 4.6rem); }
-.chip { position: absolute; left: 50%; bottom: 128px; translate: -50% 0; display: flex; gap: 10px; padding: 6px 14px; border-radius: 6px; background: rgb(8 16 26 / .82); opacity: 0; transition: opacity .15s; font-variant-numeric: tabular-nums; }
+/* The ball sits low in the middle of the shooting view: everything the taker reads stays to the right of it. */
+.chip { position: absolute; right: clamp(16px, 5vw, 80px); bottom: 136px; display: flex; gap: 10px; padding: 6px 14px; border-radius: 6px; background: rgb(8 16 26 / .82); opacity: 0; transition: opacity .15s; font-variant-numeric: tabular-nums; }
 .chip.on { opacity: 1; }
 .chip.excellent b { color: var(--good); } .chip.good b { color: var(--lead); } .chip.poor b { color: var(--warn); } .chip:is(.mistimed, .late) b { color: var(--bad); }
-.meter { position: absolute; left: 50%; bottom: 72px; translate: -50% 0; width: min(380px, 70vw); opacity: 0; transition: opacity .2s; }
+.meter { position: absolute; right: clamp(16px, 5vw, 80px); bottom: 84px; width: min(320px, 32vw); opacity: 0; transition: opacity .2s; }
 .meter.on { opacity: 1; }
 .kind { text-align: center; font-weight: 600; margin-bottom: 7px; }
-.track { position: relative; height: 12px; background: rgb(8 16 26 / .72); border-radius: 3px; overflow: hidden; }
-.track span { position: absolute; top: 0; bottom: 0; width: 1px; background: rgb(238 242 238 / .45); }
+.track { position: relative; height: 10px; background: rgb(8 16 26 / .72); border-radius: 3px; overflow: hidden; }
+.track span { position: absolute; top: 0; bottom: 0; width: 4px; margin-left: -2px; background: rgb(8 16 26); }
+.tip { position: absolute; right: clamp(16px, 5vw, 80px); bottom: 84px; white-space: nowrap; font-weight: 620; padding: 6px 14px; border-radius: 6px; background: rgb(8 16 26 / .72); opacity: 0; transition: opacity .2s; }
+.tip.on { opacity: 1; }
 .fill { position: absolute; inset: 0; transform-origin: left; transform: scaleX(0); background: #8fd8ff; }
 .fill[data-band=mid] { background: var(--good); } .fill[data-band=hard] { background: var(--warn); } .fill[data-band=max] { background: var(--bad); }
 .hints { position: absolute; left: 0; right: 0; bottom: 22px; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 20px; font-size: .92rem; padding: 0 12px; }

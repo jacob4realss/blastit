@@ -1,5 +1,6 @@
 import type { Volumes } from '../audio/audio';
 import { defaultControls, type ControlSettings } from '../controls/devices';
+import type { ShotTiming } from './config';
 import type { QualityName } from '../rendering/quality';
 
 export interface HudToggles {
@@ -15,6 +16,7 @@ export interface Settings {
   dynamicResolution: boolean;
   camera: 'shooter' | 'broadcast';
   assist: number;
+  shotTiming: ShotTiming;
   replays: boolean;
   volumes: Volumes;
   hud: HudToggles;
@@ -27,6 +29,7 @@ export const defaults = (): Settings => ({
   dynamicResolution: true,
   camera: 'shooter',
   assist: 0,
+  shotTiming: 'ring',
   replays: true,
   volumes: { master: 0.8, crowd: 0.7, effects: 0.9, interface: 0.7 },
   hud: { reticle: true, accuracy: true, power: true, timing: true, scoreboard: true, hints: true },

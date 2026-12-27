@@ -12,13 +12,23 @@ Needs WebGL 2 with hardware acceleration. Controllers: connect by USB or Bluetoo
 |---|---|---|---|
 | Left stick | aim | move along the line | WASD |
 | Right stick | start position | dive | Z / X, or WASD + Space to dive |
-| Circle | hold for power, release to run, press again at contact | distract | Space |
+| Circle | press when the ring is green, hold for power, release to run | distract | Space |
 | R1 / L1 + Circle | finesse / panenka | | Left Shift / C |
 | L2 / R2 | slow / quicken the run-up (R2 also changes taker first) | | Q / E, R |
 | Triangle, Square, Cross | Cross confirms | raise arms, point, intimidate | 1 to 4, Enter |
 | D-pad up / Options | reticle / pause | | H / Esc |
 
-On a phone: left thumb aims or moves, hold Kick and release, tap it again at contact, swipe on the right to dive.
+On a phone: left thumb aims or moves, press Kick when the ring is green, hold for power, release; swipe on the right to dive.
+
+### Composure ring
+
+A ring on the grass swells and shrinks around the ball. The instant you press shoot it freezes: small and green is precise, large and red can miss by up to 1.6 m. You get one press per kick. How long you then hold sets only the power, and shots above half power add some error of their own. Calm players have a slower ring; final, must-score and sudden-death kicks speed it up. Green never guarantees a goal.
+
+Settings > Shot timing switches to Classic Timing: hold for power, then press again as the boot meets the ball. Only one of the two ever applies.
+
+### Single file
+
+    npm run release      # release/Eleven.html (opens without a server) and release/eleven-metres-source.zip
 
 Everything can be remapped in Settings. F3 opens diagnostics.
 

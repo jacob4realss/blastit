@@ -13,7 +13,7 @@ describe('a penalty', () => {
     let have = false;
     const seen: string[] = [];
     await play({
-      seed: 2, shoot: script(2, 1, 0.6, 0.035), keep: () => idleKeeper(),
+      seed: 2, timing: 'classic', shoot: script(2, 1, 0.6, 0.035), keep: () => idleKeeper(),
       onTick: (p) => {
         if (seen.at(-1) !== p.state) seen.push(p.state);
         const { rig } = p.shooter;
@@ -44,8 +44,8 @@ describe('a penalty', () => {
 
   it('ignores a press after the ball has gone', async () => {
     const late = script(2.5, 1, 0.6, -0.03);
-    const a = await play({ seed: 5, shoot: late, keep: () => idleKeeper() });
-    const b = await play({ seed: 5, shoot: script(2.5, 1, 0.6, null), keep: () => idleKeeper() });
+    const a = await play({ seed: 5, timing: 'classic', shoot: late, keep: () => idleKeeper() });
+    const b = await play({ seed: 5, timing: 'classic', shoot: script(2.5, 1, 0.6, null), keep: () => idleKeeper() });
     expect(a.result.timing).toBe('none');
     expect(a.result.shot.target).toEqual(b.result.shot.target);
   }, 60_000);
@@ -53,7 +53,7 @@ describe('a penalty', () => {
   it('shows the goalkeeper bodies and a ball, nothing else', async () => {
     let same = true;
     await play({
-      seed: 3, shoot: script(-2.5, 1, 0.5, null), keep: () => idleKeeper(),
+      seed: 3, timing: 'classic', shoot: script(-2.5, 1, 0.5, null), keep: () => idleKeeper(),
       onTick: (p) => {
         const v = p.view();
         expect(Object.keys(v).sort()).toEqual(['approachYaw', 'ball', 'hipYaw', 'plantYaw', 'planted', 'running', 'struck', 'takerDistance', 'takerFoot']);

@@ -121,6 +121,35 @@ export const SHOT = {
   },
 } as const;
 
+export type ShotTiming = 'ring' | 'classic';
+
+/** The composure ring: one press, one selection, precision only. Power is charged separately. */
+export const COMPOSURE = {
+  minRadius: 0.16,
+  maxRadius: 0.68,
+  /** Border width at the smallest and largest ring, metres. */
+  thickness: [0.025, 0.045],
+  /** Height above the grass, metres. */
+  height: 0.012,
+  /** Seconds per full cycle by composure rating; straight lines in between. */
+  cycle: [[45, 1.1], [57, 1.3], [69.5, 1.55], [79.5, 1.8], [89.5, 2.1], [97, 2.4]],
+  /** Shorter cycles when more is at stake. Fixed before the ring appears, never changed afterwards. */
+  pace: { normal: 1, final: 0.94, mustScore: 0.88, suddenDeath: 0.82 },
+  /** Upper size limit of each grade. */
+  grades: { perfect: 0.08, good: 0.22, fair: 0.45, loose: 0.7 },
+  colors: [[0.03, 0x39ff72], [0.15, 0x8bef45], [0.335, 0xffe14a], [0.575, 0xff952f], [0.85, 0xff384d]],
+  /** Ring size to the largest placement error at the goal, metres: the kick lands somewhere in a circle of this radius. */
+  error: [[0, 0.02], [0.08, 0.08], [0.22, 0.18], [0.45, 0.4], [0.7, 0.8], [1, 1.6]],
+  /** Hard hitting adds error whatever the ring said: nothing below `powerFrom`, `powerError` metres at full power. */
+  powerFrom: 0.5,
+  powerError: 0.6,
+  powerExponent: 1.6,
+  appear: 0.2,
+  pulse: 0.1,
+  hold: 0.25,
+  fade: 0.3,
+} as const;
+
 export const RUNUP = {
   /** L2 / R2 scale approach tempo within these limits; the final strides are always committed. */
   slowest: 0.38,

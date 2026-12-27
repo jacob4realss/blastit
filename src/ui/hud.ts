@@ -3,6 +3,7 @@ import { SHOT } from '../core/config';
 import type { HudToggles } from '../core/settings';
 import type { Match } from '../gameplay/match';
 import type { Penalty, PenaltyResult } from '../gameplay/penalty';
+import { calculateColor, type Capture, type ComposureGrade } from '../gameplay/composureRing';
 import { SHOT_LABEL, classifyShot, type TimingGrade } from '../gameplay/shotModel';
 import type { KickOutcome } from '../gameplay/shootout';
 import { el, fill } from './dom';
@@ -15,6 +16,8 @@ const s = (tag: string, a: Record<string, string>) => {
 };
 const HEADLINE: Record<KickOutcome, string> = { goal: 'Goal', saved: 'Saved', woodwork: 'Off the frame', missed: 'Off target' };
 const TIMING_TEXT: Record<TimingGrade | 'late', string> = { none: '', excellent: 'Perfect timing', good: 'Good timing', poor: 'Poor timing', mistimed: 'Mistimed', late: 'Too late, no effect' };
+
+const COMPOSURE_TEXT: Record<ComposureGrade, string> = { perfect: 'Perfect composure', good: 'Good composure', fair: 'Steady', loose: 'Hurried', poor: 'Unsettled' };
 
 export interface HudView {
   role: 'shooter' | 'keeper' | 'watch';
@@ -35,6 +38,7 @@ export class Hud {
   private readonly banner = el('div.banner', { role: 'status', 'aria-live': 'polite' });
   private readonly chip = el('div.chip');
   private readonly hints = el('div.hints');
+  private readonly tip = el('div.tip', {}, 'Press shoot when the ring is green.');
   private readonly card = el('div.card');
   private readonly replay = el('div.replaybar');
   private readonly meter: HTMLElement;
@@ -50,9 +54,9 @@ export class Hud {
 
   constructor() {
     this.board = el('div.board', {}, el('div.team.a', {}, this.names[0], this.pips[0], this.score[0]), el('div.team.b', {}, this.score[1], this.pips[1], this.names[1]), this.phase);
-    this.meter = el('div.meter', {}, this.kind, el('div.track', {}, this.fill, el('span', { style: 'left:33.3%' }), el('span', { style: 'left:66.6%' })));
+    this.meter = el('div.meter', {}, this.kind, el('div.track', {}, this.fill, el('span', { style: 'left:25%' }), el('span', { style: 'left:50%' }), el('span', { style: 'left:75%' })));
     this.aim.append(this.ring, this.beat, this.mark);
-    this.root.append(this.aim as unknown as Node, this.board, this.card, this.banner, this.chip, this.meter, this.replay, this.hints);
+    this.root.append(this.aim as unknown as Node, this.board, this.card, this.banner, this.chip, this.meter, this.replay, this.tip, this.hints);
   }
 
   setMatch(m: Match): void {
@@ -123,6 +127,7 @@ export class Hud {
   result(r: PenaltyResult): void {
     const bits = [`${Math.round(r.kmh)} km/h`, SHOT_LABEL[r.shot.type]];
     if (r.timing !== 'none') bits.push(TIMING_TEXT[r.timing]);
+    if (r.composure) bits.push(COMPOSURE_TEXT[r.composure.grade]);
     this.announce(r.outcome === 'saved' && r.caught ? 'Caught' : HEADLINE[r.outcome], bits.join('  /  '), r.outcome === 'goal' ? 'good' : 'bad', `r${performance.now()}`);
   }
 
@@ -131,6 +136,12 @@ export class Hud {
     this.chip.className = `chip on ${grade}`;
     fill(this.chip, el('b', {}, TIMING_TEXT[grade]), grade === 'late' ? null : el('span', {}, ms < 4 ? 'exact' : `${ms} ms ${error < 0 ? 'early' : 'late'}`));
     this.chipTimer = 1.6;
+  }
+
+  composure(c: Capture): void {
+    this.chip.className = 'chip on';
+    fill(this.chip, el('b', { style: `color:rgb(${calculateColor(c.size).map((v) => Math.round(v * 255)).join(' ')})` }, COMPOSURE_TEXT[c.grade]));
+    this.chipTimer = 1.1;
   }
 
   setHints(html: string): void {
@@ -159,6 +170,7 @@ export class Hud {
     this.hints.hidden = !v.toggles.hints;
     if (this.chipTimer > 0 && (this.chipTimer -= dt) <= 0) this.chip.classList.remove('on');
     const live = !!p && v.role === 'shooter' && !p.shot && ['READY', 'AIMING', 'POWER_CHARGING', 'RUN_UP', 'FOOT_PLANT'].includes(p.state);
+    this.tip.classList.toggle('on', live && !!p.ring && p.canShoot && v.toggles.hints);
     const showAim = live && v.reticle && v.toggles.reticle;
     this.aim.classList.toggle('on', showAim);
     const charging = live && (p.power > 0 || p.state === 'POWER_CHARGING');
@@ -166,7 +178,7 @@ export class Hud {
     if (!live) return;
     if (charging) {
       this.fill.style.transform = `scaleX(${p.power})`;
-      this.fill.dataset.band = p.power < 1 / 3 ? 'weak' : p.power < 2 / 3 ? 'mid' : p.power < 0.88 ? 'hard' : 'max';
+      this.fill.dataset.band = p.power < 0.25 ? 'weak' : p.power < 0.5 ? 'mid' : p.power < 0.75 ? 'hard' : 'max';
       this.kind.textContent = SHOT_LABEL[classifyShot(p.intent(v.finesse, v.chip))];
     }
     if (!showAim) return;
@@ -185,7 +197,7 @@ export class Hud {
     (this.ring as SVGElement).style.display = v.toggles.accuracy ? '' : 'none';
     // The closing ring meets the marker at the perfect moment for the second press.
     const lead = p.shooter.phase === 'runup' ? SHOT.timing.ideal - p.shooter.tau : Infinity;
-    const on = v.toggles.timing && lead < 0.75 && lead > -0.03 && p.timing === 'none';
+    const on = !p.ring && v.toggles.timing && lead < 0.75 && lead > -0.03 && p.timing === 'none';
     (this.beat as SVGElement).style.display = on ? '' : 'none';
     if (on) {
       this.beat.setAttribute('transform', at);

@@ -1,6 +1,7 @@
 import { AmbientLight, CubeCamera, DirectionalLight, HalfFloatType, HemisphereLight, PerspectiveCamera, PMREMGenerator, Scene, Vector3, WebGLCubeRenderTarget, type Mesh } from 'three';
 import { CharacterModel } from '../characters/characterModel';
 import { Rig, type RigData } from '../characters/rig';
+import { assetUrl } from '../core/assets';
 import { TEAMS, type PlayerProfile, type Team } from '../gameplay/teams';
 import type { GoalNet } from '../physics/net';
 import { applyFrames, type Frame } from '../replay/frame';
@@ -9,13 +10,14 @@ import { GoalView } from '../stadium/goalView';
 import { Pitch } from '../stadium/pitch';
 import { Stadium } from '../stadium/stadium';
 import { createBall } from './ballView';
+import { ComposureRingView } from './composureRingView';
 import { Pipeline } from './pipeline';
 import { QUALITY, type QualityName } from './quality';
 
 export const RIG_NAMES = ['striker_a', 'striker_b', 'keeper_a', 'keeper_b'] as const;
 export async function loadRigs(): Promise<Record<string, RigData>> {
   const out: Record<string, RigData> = {};
-  await Promise.all(RIG_NAMES.map(async (n) => (out[n] = (await (await fetch(`${import.meta.env.BASE_URL}assets/characters/${n}.rig.json`)).json()) as RigData)));
+  await Promise.all(RIG_NAMES.map(async (n) => (out[n] = (await (await fetch(assetUrl(`${n}.rig.json`))).json()) as RigData)));
   return out;
 }
 
@@ -26,6 +28,7 @@ export class Stage {
   readonly pipeline: Pipeline;
   readonly ball: Mesh;
   readonly goal: GoalView;
+  readonly ring = new ComposureRingView();
   private readonly stadium: Stadium;
   private pitch: Pitch;
   private crowd!: Crowd;
@@ -51,7 +54,7 @@ export class Stage {
     this.goal = new GoalView(net);
     this.ball = createBall();
     this.stadium = new Stadium([TEAMS[0].kit.accent, TEAMS[1].kit.accent]);
-    this.scene.add(this.pitch.root, this.goal.root, this.ball, this.stadium.root);
+    this.scene.add(this.pitch.root, this.goal.root, this.ball, this.ring.mesh, this.stadium.root);
 
     // Four corner rigs: two cast shadows, the rest arrive through the baked reflection probe and fills.
     this.key.position.set(-16, 30, 26);
@@ -196,6 +199,7 @@ export class Stage {
 
   dispose(): void {
     this.models.forEach((p) => void p.then((m) => m.dispose()));
+    this.ring.dispose();
     this.pitch.dispose();
     this.stadium.dispose();
     this.crowd.dispose();

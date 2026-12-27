@@ -1,5 +1,6 @@
 import type { PerspectiveCamera, Vector3 } from 'three';
 import { Vector3 as V3 } from 'three';
+import type { ComposureGrade } from '../gameplay/composureRing';
 
 export interface Volumes {
   master: number;
@@ -218,7 +219,8 @@ export class Audio {
     f.Q.value = q;
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(gain, t + attack);
+    // A ramp to exactly zero throws, and the softest contacts have no strength at all.
+    g.gain.exponentialRampToValueAtTime(Math.max(gain, 0.0001), t + attack);
     g.gain.exponentialRampToValueAtTime(0.0001, t + attack + decay);
     s.connect(f).connect(g).connect(out);
     s.start(t, Math.random());
@@ -233,7 +235,8 @@ export class Audio {
     o.frequency.exponentialRampToValueAtTime(to, t + attack + decay * 0.6);
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(gain, t + attack);
+    // A ramp to exactly zero throws, and the softest contacts have no strength at all.
+    g.gain.exponentialRampToValueAtTime(Math.max(gain, 0.0001), t + attack);
     g.gain.exponentialRampToValueAtTime(0.0001, t + attack + decay);
     o.connect(g).connect(out);
     o.start(t);
@@ -333,6 +336,17 @@ export class Audio {
       this.tonePing(this.uiBus, 'sine', 1320, 1320, 0.12, 0.003, 0.16);
       this.tonePing(this.uiBus, 'sine', 1980, 1980, 0.08, 0.003, 0.2, 0.05);
     } else this.tonePing(this.uiBus, 'sine', grade === 'good' ? 990 : 300, grade === 'good' ? 990 : 220, 0.09, 0.003, 0.12);
+  }
+  /** One short answer to the composure press. The ring itself is silent. */
+  composure(grade: ComposureGrade): void {
+    if (!this.ready) return;
+    const o = this.uiBus;
+    if (grade === 'perfect') {
+      this.tonePing(o, 'sine', 1046, 1046, 0.11, 0.002, 0.1);
+      this.tonePing(o, 'sine', 1568, 1568, 0.1, 0.002, 0.22, 0.055);
+      this.tonePing(o, 'triangle', 3136, 3136, 0.025, 0.002, 0.12, 0.055);
+    } else if (grade === 'poor' || grade === 'loose') this.tonePing(o, 'triangle', 196, 147, 0.1, 0.003, 0.16);
+    else this.tonePing(o, 'sine', grade === 'good' ? 880 : 660, grade === 'good' ? 880 : 640, 0.08, 0.002, 0.11);
   }
   ui(kind: 'move' | 'select' | 'back'): void {
     if (!this.ready) return;

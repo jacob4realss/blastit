@@ -45,7 +45,7 @@ export class Diagnostics {
       `memory  ${i.memory.geometries} geometries  ${i.memory.textures} textures`,
       `state   ${g.match?.state ?? 'menu'}`,
       p && b ? `ball    ${b.ballPos.toArray().map((v) => v.toFixed(2)).join(' ')}  ${b.ballVel.length().toFixed(1)} m/s  spin ${b.ballSpin.length().toFixed(0)} rad/s` : '',
-      p ? `shot    power ${p.power.toFixed(2)}  sigma ${p.sigma.toFixed(2)} m  timing ${p.timing}${p.timingError !== null ? ` ${(p.timingError * 1000).toFixed(0)} ms` : ''}` : '',
+      p ? `shot    power ${p.power.toFixed(2)}  sigma ${p.sigma.toFixed(2)} m  ${p.ring ? `ring ${p.ring.size().toFixed(2)} of ${p.ring.cycle.toFixed(2)} s` : `timing ${p.timing}`}${p.timingError !== null ? ` ${(p.timingError * 1000).toFixed(0)} ms` : ''}` : '',
       p ? `keeper  ${p.keeper.phase}${p.keeper.dive ? ` ${p.keeper.dive.vx.toFixed(1)} m/s, reach ${p.keeper.dive.reach.toFixed(2)} s` : ''}` : '',
       `pads    ${g.devices.pads.map((q) => q.id).join('; ') || 'none'}`,
     ].filter(Boolean).join('\n');

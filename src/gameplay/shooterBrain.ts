@@ -1,4 +1,4 @@
-import { GOAL, SHOT } from '../core/config';
+import { GOAL, PHYSICS, SHOT } from '../core/config';
 import { clamp, damp, lerp } from '../utils/math';
 import type { Rng } from '../utils/rng';
 import { targetToStick } from './aim';
@@ -10,6 +10,8 @@ export interface ShooterView {
   power: number;
   /** Visible stride timing: seconds to contact, as the taker's own body knows it. */
   toContact: number;
+  /** Seconds to the nearest smallest ring, negative once it has passed. Null when there is nothing to time. */
+  ring: number | null;
   /** What the taker can see of the goalkeeper. */
   keeperX: number;
   keeperDive: number;
@@ -26,6 +28,7 @@ export class ShooterBrain {
   private wait = 1;
   private press = 0;
   private pressed = false;
+  private nerve = 0;
   private slow = 0;
   private startX = 0;
   private reads = false;
@@ -37,7 +40,7 @@ export class ShooterBrain {
     private readonly skill: number,
   ) {}
 
-  newKick(p: PlayerProfile, pressure: number): void {
+  newKick(p: PlayerProfile, pressure: number, ring: boolean): void {
     const { rng, skill } = this;
     const quality = clamp(0.5 * p.penalty + 0.5 * skill, 0, 1);
     this.chip = rng.chance(0.07 * p.technique * p.confidence * (1 - pressure * 0.5) * 1.6);
@@ -52,8 +55,11 @@ export class ShooterBrain {
     this.target = this.chip ? { x: rng.range(-0.35, 0.35), y: rng.range(1.2, 1.8) } : { x, y };
     this.power = this.chip ? rng.range(0.25, 0.5) : clamp(rng.range(0.42, 0.72) + (p.power - 0.7) * 0.5 + rng.gauss(2) * 0.06, 0.3, 0.95);
     this.wait = rng.range(0.9, 2.4);
-    this.press = SHOT.timing.ideal + rng.gauss(2.5) * lerp(0.085, 0.03, quality);
-    this.pressed = !rng.chance(lerp(0.35, 0.9, skill));
+    const z = rng.gauss(2.5);
+    this.press = SHOT.timing.ideal + z * lerp(0.085, 0.03, quality);
+    // Early or late by human amounts, never so far that the moment is skipped altogether.
+    this.nerve = clamp(z * lerp(0.42, 0.17, quality), -0.44, 0.44);
+    this.pressed = !rng.chance(lerp(0.35, 0.9, skill)) || ring;
     this.slow = p.style === 'stutter' ? rng.range(0.4, 0.9) : rng.chance(0.15) ? 0.5 : 0;
     this.startX = rng.range(-0.8, 0.8);
     this.reads = rng.chance(p.composure * 0.45 * skill);
@@ -80,7 +86,7 @@ export class ShooterBrain {
     c.slow = v.phase === 'runup' && v.toContact > 0.65 && v.toContact < 1.15 ? this.slow : 0;
     const was = c.kick;
     c.kick = false;
-    if (v.phase === 'waiting') c.kick = this.t > this.wait;
+    if (v.phase === 'waiting') c.kick = this.t > this.wait && (v.ring === null || Math.abs(v.ring - this.nerve) <= PHYSICS.dt);
     else if (v.phase === 'charging') c.kick = v.power < this.power;
     else if (v.phase === 'runup' && !this.pressed && -v.toContact >= this.press) {
       c.kick = true;

@@ -20,7 +20,7 @@ const MODES: Record<Mode, [string, string]> = {
 const seed = () => (crypto.getRandomValues(new Uint32Array(1))[0] ?? 1) >>> 0;
 const onOff = [{ label: 'On', value: true }, { label: 'Off', value: false }] as const;
 
-const begin = (g: G) => g.startMatch({ ...setup, assist: g.settings.assist, seed: seed(), replays: g.settings.replays, intro: true });
+const begin = (g: G) => g.startMatch({ ...setup, assist: g.settings.assist, seed: seed(), replays: g.settings.replays, intro: true, shotTiming: g.settings.shotTiming });
 
 export const screens = {
   main(g: G): void {
@@ -45,7 +45,7 @@ export const screens = {
         { type: 'choice', label: 'First to kick', options: TEAMS.map((t, i) => ({ label: t.name, value: i })), get: () => setup.first, set: (v) => (setup.first = v) },
         { type: 'choice', label: 'Format', options: [{ label: 'Best of five', value: 5 }, { label: 'Best of three', value: 3 }, { label: 'Sudden death', value: 0 }], get: () => (setup.suddenOnly ? 0 : setup.rounds), set: (v: number) => ((setup.suddenOnly = v === 0), (setup.rounds = v || 5)) },
       );
-    if (m === 'local') items.push({ type: 'node', node: el('p.note', {}, 'Two controllers, or one keyboard: player one uses WASD and Space, player two the arrow keys and right Shift. Touch controls serve one player only. The reticle starts hidden so nobody can peek.') });
+    if (m === 'local') items.push({ type: 'node', node: el('p.note', {}, 'Two controllers, or one keyboard: player one uses WASD and Space, player two the arrow keys and right Shift. Touch controls serve one player only. The reticle starts hidden so nobody can peek; H or D-pad up shows it. The composure ring stays visible and says nothing about direction.') });
     g.menu.open({ id: 'setup', title: MODES[m][0], lead: MODES[m][1], items, back: () => screens.main(g) });
   },
 
@@ -62,6 +62,9 @@ export const screens = {
       back,
       items: [
         { type: 'button', label: 'Controls', note: 'Bindings, dead zones, controller test', run: () => screens.controls(g, here) },
+        { type: 'heading', label: 'Shooting' },
+        { type: 'choice', label: 'Shot timing', options: [{ label: 'Composure Ring', value: 'ring' }, { label: 'Classic Timing', value: 'classic' }], get: () => s.shotTiming, set: (v) => ((s.shotTiming = v), g.match && (g.match.options.shotTiming = v), apply()) },
+        { type: 'node', node: el('p.note', {}, 'Composure Ring: press shoot when the ring is green, hold for power. Classic Timing: hold for power, then press again as the boot meets the ball. A change applies from the next penalty.') },
         { type: 'heading', label: 'Picture' },
         { type: 'choice', label: 'Quality', options: (['low', 'medium', 'high', 'ultra'] as const).map((v) => ({ label: v[0]!.toUpperCase() + v.slice(1), value: v })), get: () => s.quality, set: (v) => ((s.quality = v), apply()) },
         { type: 'choice', label: 'Adaptive resolution', options: onOff, get: () => s.dynamicResolution, set: (v) => ((s.dynamicResolution = v), apply()) },
@@ -185,7 +188,7 @@ export const screens = {
     const pc = (x: number, y: number) => (y ? `${Math.round((x / y) * 100)}%` : '0%');
     const table = el('table.stats', {},
       el('thead', {}, el('tr', {}, el('th', {}, m.teams[0].short), el('td', {}), el('th', {}, m.teams[1].short))),
-      el('tbody', {}, row('Goals', a.goals, b.goals), row('Penalties', a.shots, b.shots), row('Conversion', pc(a.goals, a.shots), pc(b.goals, b.shots)), row('On target', a.onTarget, b.onTarget), row('Saves', a.saves, b.saves), row('Hardest shot', `${Math.round(a.topKmh)} km/h`, `${Math.round(b.topKmh)} km/h`), row('Perfect timing', a.excellent, b.excellent)),
+      el('tbody', {}, row('Goals', a.goals, b.goals), row('Penalties', a.shots, b.shots), row('Conversion', pc(a.goals, a.shots), pc(b.goals, b.shots)), row('On target', a.onTarget, b.onTarget), row('Saves', a.saves, b.saves), row('Hardest shot', `${Math.round(a.topKmh)} km/h`, `${Math.round(b.topKmh)} km/h`), row(m.options.shotTiming === 'ring' ? 'Perfect composure' : 'Perfect timing', a.excellent, b.excellent)),
     );
     g.menu.open({
       id: 'results',

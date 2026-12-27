@@ -164,6 +164,14 @@ export class Game {
       this.audio.timing(t.grade);
       if (t.grade === 'excellent') this.devices.rumble(0, 0.1, 0.7, 60);
     });
+    p.events.on('composure', (c) => {
+      const who = m.controller('shooter');
+      if (who === 'cpu') return;
+      if (this.settings.hud.timing) this.hud.composure(c);
+      this.audio.composure(c.grade);
+      const [strong, weak, ms] = c.grade === 'perfect' ? [0, 0.8, 45] : c.grade === 'poor' || c.grade === 'loose' ? [0.4, 0.2, 90] : [0, 0.35, 35];
+      this.devices.rumble(who === 'p2' ? 1 : 0, strong!, weak!, ms!);
+    });
     p.events.on('strike', (s) => {
       this.audio.kick(at, Math.min(1, s.speed / 34));
       this.devices.rumble(0, 0.4 + p.power * 0.6, 0.4, 110);
@@ -349,6 +357,9 @@ export class Game {
     s.struck = !!p && p.sinceStrike >= 0;
     const shot = this.shot();
     this.director.update(shot, s, this.paused ? 0 : dt);
+    // Only a person at the spot sees the ring; a goalkeeper never sees the opponent's.
+    const live = p && m!.state === p.state && this.role() === 'shooter' && this.settings.hud.timing;
+    st.ring.update(live ? p.ring : null, this.loop.alpha * PHYSICS.dt);
     this.focusPoint.set(s.ball.x * 0.6 + s.taker.x * 0.2, 0, s.ball.z * 0.5 + s.taker.z * 0.4);
 
     this.hype *= Math.exp(-dt * (this.hype > 0.4 ? 0.12 : 0.02));
@@ -405,10 +416,11 @@ export class Game {
     if (m.state === 'REPLAY') return pad ? '□ slower|△ faster|○ angle|← step_back|→ step|✕ skip' : 'V angle|, slower|. faster|← step back|→ step|Enter skip';
     if (['MATCH_INTRO', 'BALL_PLACEMENT', 'PLAYER_POSITIONING', 'PLAYER_REACTION', 'SCOREBOARD_UPDATE'].includes(m.state)) return `${g('confirm')} skip`;
     const role = this.role();
+    const ring = !!m.penalty?.ring;
     if (role === 'shooter') {
-      if (m.state === 'READY' || m.state === 'AIMING') return `${pad ? 'L_stick' : this.settings.controls.mouse ? 'WASD_/_mouse' : 'WASD'} aim|${g('kick')} hold for power|${g('finesse')} finesse|${g('chip')} panenka|${pad ? 'R_stick' : 'Z_X'} start position`;
+      if (m.state === 'READY' || m.state === 'AIMING') return `${pad ? 'L_stick' : this.settings.controls.mouse ? 'WASD_/_mouse' : 'WASD'} aim|${g('kick')} ${ring ? 'press on green, hold for power' : 'hold for power'}|${g('finesse')} finesse|${g('chip')} panenka|${pad ? 'R_stick' : 'Z_X'} start position`;
       if (m.state === 'POWER_CHARGING') return `${g('kick')} release to run up`;
-      if (m.state === 'RUN_UP') return `${g('kick')} timed finish|${g('slow')} slow|${g('fast')} quicken`;
+      if (m.state === 'RUN_UP') return `${ring ? '' : `${g('kick')} timed finish|`}${g('slow')} slow|${g('fast')} quicken`;
     }
     if (role === 'keeper' && !m.penalty?.result && m.state !== 'PLAYER_SELECTION') return pad ? `L_stick move|R_stick dive|${g('raise')} raise arms|${g('point')} point|${g('distract')} distract` : `A_D move|WASD_+_${g('kick')} dive|1_2_3_4 gestures`;
     return '';

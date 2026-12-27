@@ -1,5 +1,5 @@
 import type { RigData } from '../characters/rig';
-import { KEEPER, PACING, PHYSICS, RULES, type Difficulty } from '../core/config';
+import { KEEPER, PACING, PHYSICS, RULES, type Difficulty, type ShotTiming } from '../core/config';
 import { KeeperBrain, KeeperMemory } from '../goalkeeper/keeperBrain';
 import type { PhysicsWorld } from '../physics/world';
 import { Emitter } from '../utils/emitter';
@@ -25,6 +25,8 @@ export interface MatchOptions {
   assist: number;
   seed: number;
   replays: boolean;
+  /** Read as each penalty begins, so a change in the pause menu applies from the next kick. */
+  shotTiming: ShotTiming;
   intro: boolean;
 }
 
@@ -171,11 +173,13 @@ export class Match {
       pressure,
       fatigue: Math.min(0.6, Math.max(0, this.shootout.round - 5) * 0.08),
       assist: this.controller('shooter') === 'cpu' ? 0 : this.options.assist,
+      shotTiming: this.options.shotTiming,
+      moment: this.options.mode === 'practice' ? 'normal' : this.shootout.moment(),
     });
     this.penalty = p;
     this.keeperAI = new KeeperBrain(this.tuning(), this.rng, this.memory[1 - team]!);
     this.keeperAI.newKick();
-    this.shooterAI.newKick(this.taker, pressure);
+    this.shooterAI.newKick(this.taker, pressure, p.ring !== null);
     this.state = p.state;
     this.stateTime = 0;
     p.events.on('state', (s) => {
@@ -196,8 +200,8 @@ export class Match {
     if (r.outcome === 'goal' || r.outcome === 'saved') s.onTarget++;
     if (r.outcome === 'saved') this.stats[1 - team]!.saves++;
     s.topKmh = Math.max(s.topKmh, r.kmh);
-    if (r.timing !== 'none') s.timed++;
-    if (r.timing === 'excellent') s.excellent++;
+    if (r.timing !== 'none' || r.composure) s.timed++;
+    if (r.timing === 'excellent' || r.composure?.grade === 'perfect') s.excellent++;
     this.memory[1 - team]!.record(this.taker.name, r.end.x);
     this.history.push(r);
     this.pending = r.outcome;
@@ -251,6 +255,7 @@ export class Match {
       phase: p.canShoot ? 'waiting' : p.state === 'POWER_CHARGING' ? 'charging' : 'runup',
       power: p.power,
       toContact: p.shooter.timeToContact,
+      ring: p.ring && !p.ring.captured ? p.ring.toSmallest : null,
       keeperX: p.keeper.x,
       keeperDive: p.keeper.dive?.dir ?? 0,
     });

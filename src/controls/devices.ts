@@ -288,7 +288,12 @@ export class Devices {
     if (!this.settings.haptics) return;
     const i = this.assigned[slot];
     const p = i === null ? null : navigator.getGamepads()[i];
-    p?.vibrationActuator?.playEffect('dual-rumble', { duration: ms, strongMagnitude: strong, weakMagnitude: weak }).catch(() => undefined);
+    // Browsers differ in what they expose, and some throw instead of rejecting.
+    try {
+      p?.vibrationActuator?.playEffect?.('dual-rumble', { duration: ms, strongMagnitude: strong, weakMagnitude: weak })?.catch(() => undefined);
+    } catch {
+      // No vibration here; the game does not need it.
+    }
   }
 
   dispose(): void {

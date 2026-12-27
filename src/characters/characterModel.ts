@@ -1,3 +1,4 @@
+import { assetUrl } from '../core/assets';
 import {
   type Bone,
   Color,
@@ -20,12 +21,11 @@ import type { PlayerProfile, Team } from '../gameplay/teams';
 import { fbm, field, normalTexture } from '../rendering/textures';
 import { bootsTexture, jerseyTexture, shortsTexture, socksTexture } from './kit';
 
-const BASE = `${import.meta.env.BASE_URL}assets/characters/`;
 const textures = new Map<string, Promise<Texture>>();
 function load(file: string): Promise<Texture> {
   let p = textures.get(file);
   if (!p) {
-    p = new TextureLoader().loadAsync(BASE + file).then((t) => {
+    p = new TextureLoader().loadAsync(assetUrl(file)).then((t) => {
       t.colorSpace = SRGBColorSpace;
       t.flipY = false;
       t.anisotropy = 8;
@@ -70,7 +70,7 @@ export class CharacterModel {
     const kit = isKeeper ? team.keeperKit : team.kit;
     const look = HAIR[profile.body];
     const [gltf, skin, hair, brows, lashes, eye] = await Promise.all([
-      new GLTFLoader().loadAsync(`${BASE}${profile.body}.glb`),
+      new GLTFLoader().loadAsync(assetUrl(`${profile.body}.glb`)),
       load(`${profile.body}_skin.webp`),
       load(`hair_${look.hair}.webp`),
       load(`${look.brows}.webp`),
