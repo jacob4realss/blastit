@@ -2,6 +2,7 @@ import '@fontsource-variable/archivo/wdth.css';
 import './ui/style.css';
 import { Game } from './game';
 import type { Mode } from './gameplay/match';
+import { WEATHERS, type WeatherName } from './rendering/environment';
 
 const view = document.getElementById('view')!;
 const ui = document.getElementById('ui')!;
@@ -20,6 +21,8 @@ else {
   const game = new Game(view, ui);
   const quality = query.get('quality');
   if (quality) game.settings.quality = quality as typeof game.settings.quality;
+  const weather = query.get('weather');
+  if (weather && weather in WEATHERS) game.settings.weather = weather as WeatherName;
   // Development only: lets automated tests reach in without a public global in normal play.
   if (query.has('debug')) (window as unknown as { game: Game }).game = game;
   game

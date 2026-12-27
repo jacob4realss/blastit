@@ -285,6 +285,33 @@ export class Audio {
     if (!this.ready) return;
     this.burst(this.at(p), 'lowpass', 180, 0.8, 0.7, 0.01, 0.2);
   }
+  /** Thunder arrives when sound would: later and duller the further off it struck. */
+  thunder(delay: number, distance: number): void {
+    if (!this.ready) return;
+    const near = Math.max(0, 1 - distance / 1700);
+    if (near > 0.6) this.burst(this.fxBus, 'bandpass', 900, 0.4, 0.5 * near, 0.004, 0.25, delay);
+    for (const [f, g, late, long] of [[110, 0.9, 0, 1.4], [70, 1, 0.5, 2.2], [48, 0.8, 1.3, 3.2]] as const) this.burst(this.fxBus, 'lowpass', f * (0.7 + 0.6 * near), 0.6, g * (0.35 + 0.65 * near), 0.12, long, delay + late);
+  }
+
+  private rainGain: GainNode | null = null;
+  rain(amount: number): void {
+    if (!this.ready || (amount === 0 && !this.rainGain)) return;
+    const ctx = this.ctx!;
+    if (!this.rainGain) {
+      const s = ctx.createBufferSource();
+      s.buffer = this.noise;
+      s.loop = true;
+      const f = ctx.createBiquadFilter();
+      f.type = 'highpass';
+      f.frequency.value = 1400;
+      this.rainGain = ctx.createGain();
+      this.rainGain.gain.value = 0;
+      s.connect(f).connect(this.rainGain).connect(this.fxBus);
+      s.start();
+    }
+    this.rainGain.gain.setTargetAtTime(0.05 * amount, ctx.currentTime, 0.8);
+  }
+
   whistle(): void {
     if (!this.ready) return;
     const ctx = this.ctx!;

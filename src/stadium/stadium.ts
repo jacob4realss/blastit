@@ -2,6 +2,7 @@ import {
   AdditiveBlending,
   BackSide,
   BoxGeometry,
+  type BufferGeometry,
   CanvasTexture,
   Color,
   Group,
@@ -19,9 +20,13 @@ import {
   Sprite,
   SpriteMaterial,
   SRGBColorSpace,
+  type Texture,
   Vector3,
 } from 'three';
-import { canvas } from '../rendering/textures';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { environment } from '../rendering/environment';
+import { canvas, fbm, grayTexture, normalTexture } from '../rendering/textures';
+import { ClothFlag } from './flags';
 import type { SeatList } from './crowd';
 
 interface StandSpec {
@@ -42,6 +47,10 @@ const TIERS = [
 export class Stadium {
   readonly root = new Group();
   readonly seats: SeatList = [];
+  private readonly yaws: number[] = [];
+  private seatMat!: MeshStandardMaterial;
+  private chairs: InstancedMesh | null = null;
+  private readonly flags: ClothFlag[] = [];
   private readonly boards: CanvasTexture[] = [];
   private readonly owned: { dispose(): void }[] = [];
 
@@ -52,9 +61,12 @@ export class Stadium {
       { origin: new Vector3(-41, 0, 52), out: new Vector3(-1, 0, 0), half: 57, side: 0 },
       { origin: new Vector3(41, 0, 52), out: new Vector3(1, 0, 0), half: 57, side: 1 },
     ];
-    const concrete = this.own(new MeshStandardMaterial({ color: 0x35393f, roughness: 0.95 }));
-    const seat = this.own(new MeshStandardMaterial({ color: 0x1a2c44, roughness: 0.7 }));
-    const dark = this.own(new MeshStandardMaterial({ color: 0x14171b, roughness: 0.8, metalness: 0.2 }));
+    const concrete = this.surface(new MeshStandardMaterial({ color: 0x3b3f45, roughness: 0.95 }), 0.55, 0.9, 0.35);
+    const seat = this.surface(new MeshStandardMaterial({ color: 0x1a2c44, roughness: 0.62 }), 3.5, 0.25, 0.12);
+    const dark = this.surface(new MeshStandardMaterial({ color: 0x14171b, roughness: 0.8, metalness: 0.2 }), 0.35, 0.5, 0.25);
+    const metal = this.own(new MeshStandardMaterial({ color: 0x4a525a, roughness: 0.5, metalness: 0.7 }));
+    const stairs: Matrix4[] = [];
+    const bars: Matrix4[] = [];
     const box = this.own(new BoxGeometry(1, 1, 1));
     const steps: Matrix4[] = [];
     const rails: Matrix4[] = [];
@@ -80,9 +92,17 @@ export class Stadium {
           place(steps, s, d + ROW / 2, y - 0.6, 0, half * 2, 1.2, ROW);
           place(rails, s, d + ROW * 0.93, y + 0.28, 0, half * 2, 0.5, 0.06);
           const right = new Vector3(1, 0, 0).applyQuaternion(q);
+          // Two half-steps per row in each gangway, with a handrail up the middle.
+          for (let g = -Math.floor(half / 14) * 14 - 7; g < half; g += 14) {
+            if (Math.abs(g) > half - 0.6) continue;
+            place(stairs, s, d + ROW * 0.3, y + t.rise * 0.28, g, 1.02, t.rise * 0.5, ROW * 0.5);
+            if (r % 3 === 1) place(bars, s, d + ROW * 0.5, y + 0.45, g, 0.045, 0.95, 0.045);
+            if (r % 3 === 1 && r + 3 < t.rows) place(bars, s, d + ROW * 2, y + 0.92 + t.rise * 1.5, g, 0.045, 0.045, ROW * 3.35, Math.atan2(t.rise, ROW));
+          }
           for (let x = -half + 0.5; x < half; x += 0.56) {
             // Gangways every fourteen metres.
             if (Math.abs(((x + 700) % 14) - 7) < 0.55) continue;
+            this.yaws.push(Math.atan2(-s.out.x, -s.out.z));
             const p = s.origin.clone().addScaledVector(s.out, d + ROW * 0.55).addScaledVector(right, x);
             this.seats.push({ x: p.x, y, z: p.z, side: s.side });
           }
@@ -108,6 +128,9 @@ export class Stadium {
     inst(steps, concrete, false);
     inst(rails, seat, false);
     inst(slabs, dark, false);
+    inst(stairs, concrete, false);
+    inst(bars, metal, false);
+    this.seatMat = seat;
 
     // Floodlight lenses: small, very bright, and picked up by bloom and the reflection probe.
     const lens = this.own(new MeshBasicMaterial({ color: new Color(9, 9.4, 10) }));
@@ -143,6 +166,11 @@ export class Stadium {
     });
 
     this.buildBoards(accents);
+    for (const s of [-1, 1]) {
+      const f = new ClothFlag(new Vector3(s * 34, 0, 0), 0.5, 0.36, 1.55, [accents[0], accents[1]], -s);
+      this.flags.push(f);
+      this.root.add(f.root);
+    }
 
     const sky = new Mesh(
       this.own(new SphereGeometry(320, 32, 16)),
@@ -150,8 +178,27 @@ export class Stadium {
         new ShaderMaterial({
           side: BackSide,
           depthWrite: false,
+          uniforms: { uTime: environment.u.uTime, uCloud: environment.u.uCloud, uWind: environment.u.uWind, uFlash: environment.u.uFlash, uFlashFrom: environment.u.uFlashFrom },
           vertexShader: 'varying vec3 vP; void main(){ vP=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
-          fragmentShader: 'varying vec3 vP; void main(){ float h=clamp(normalize(vP).y,0.,1.); gl_FragColor=vec4(mix(vec3(0.030,0.040,0.062),vec3(0.004,0.006,0.013),pow(h,0.5)),1.); }',
+          fragmentShader: /* glsl */ `
+            varying vec3 vP; uniform float uTime,uCloud,uFlash; uniform vec2 uWind; uniform vec3 uFlashFrom;
+            float h(vec3 p){ return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453); }
+            float n(vec3 p){ vec3 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(mix(h(i),h(i+vec3(1,0,0)),f.x),mix(h(i+vec3(0,1,0)),h(i+vec3(1,1,0)),f.x),f.y),mix(mix(h(i+vec3(0,0,1)),h(i+vec3(1,0,1)),f.x),mix(h(i+vec3(0,1,1)),h(i+vec3(1,1,1)),f.x),f.y),f.z); }
+            float cloud(vec3 p){ float a=n(p)*0.5+n(p*2.1)*0.27+n(p*4.3)*0.15+n(p*8.9)*0.08; return smoothstep(0.62-0.34*uCloud,0.86-0.3*uCloud,a); }
+            void main(){
+              vec3 d=normalize(vP); float up=max(d.y,0.);
+              vec3 c=mix(vec3(0.030,0.040,0.062),vec3(0.004,0.006,0.013),pow(up,0.5));
+              vec3 cell=floor(d*210.); float star=step(0.9975,h(cell))*smoothstep(0.5,0.1,length(fract(d*210.)-0.5)); c+=star*0.5*up;
+              if(d.y>0.02){
+                // Six slices through a layer 45 m thick, lit from below by the ground and from above by lightning.
+                float through=1.; vec3 sum=vec3(0.); vec3 drift=vec3(uWind.x,0.,uWind.y)*uTime*0.012+vec3(0.,uTime*0.006,0.);
+                for(int i=0;i<6;i++){ float y=190.+float(i)*9.; vec3 p=d*(y/d.y); float fade=exp(-length(p.xz)*0.0011); float k=cloud(p*0.0105+drift)*0.42*fade; float low=1.-float(i)/6.;
+                  float bolt=uFlash*exp(-distance(normalize(p),normalize(uFlashFrom))*2.6);
+                  sum+=through*k*(vec3(0.050,0.056,0.068)*(0.35+0.9*low)+vec3(0.6,0.7,1.)*(bolt*0.9+uFlash*0.025)); through*=1.-k; }
+                c=c*through+sum;
+              }
+              gl_FragColor=vec4(c+vec3(0.012,0.014,0.02)*uFlash,1.);
+            }`,
         }),
       ),
     );
@@ -164,6 +211,48 @@ export class Stadium {
     apron.position.set(0, -0.02, 50);
     this.root.add(apron);
   }
+
+  /** Seats that stayed empty are real chairs. */
+  setEmpty(empty: SeatList): void {
+    this.chairs?.removeFromParent();
+    this.chairs?.dispose();
+    if (!this.chairGeo) {
+      const pan = new BoxGeometry(0.44, 0.05, 0.4);
+      pan.translate(0, 0.42, 0.02);
+      const back = new BoxGeometry(0.44, 0.44, 0.05);
+      back.rotateX(-0.16);
+      back.translate(0, 0.66, -0.2);
+      const leg = new BoxGeometry(0.06, 0.42, 0.26);
+      leg.translate(0, 0.2, -0.05);
+      this.chairGeo = this.own(mergeGeometries([pan, back, leg])!);
+    }
+    const index = new Map(this.seats.map((s, i) => [s, i]));
+    const m = new Matrix4();
+    this.chairs = new InstancedMesh(this.chairGeo, this.seatMat, empty.length);
+    empty.forEach((s, i) => this.chairs!.setMatrixAt(i, m.makeRotationY(this.yaws[index.get(s)!]!).setPosition(s.x, s.y, s.z)));
+    this.chairs.frustumCulled = false;
+    this.root.add(this.chairs);
+  }
+  private chairGeo: BufferGeometry | null = null;
+
+  /** Fine relief and staining laid over a plain material by world position, so nothing needs its own UVs. */
+  private surface(m: MeshStandardMaterial, tiles: number, relief: number, stain: number): MeshStandardMaterial {
+    this.grain ??= this.own(normalTexture(256, fbm(256, 24, 4, 61), 3));
+    this.patches ??= this.own(grayTexture(256, fbm(256, 6, 5, 17)));
+    m.customProgramCacheKey = () => `surface-${tiles}-${relief}-${stain}`;
+    m.onBeforeCompile = (s) => {
+      Object.assign(s.uniforms, { uGrain: { value: this.grain }, uPatch: { value: this.patches }, uWet: environment.u.uWet });
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW;').replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n{ vec4 w=vec4(transformed,1.);\n#ifdef USE_INSTANCING\nw=instanceMatrix*w;\n#endif\nvW=(modelMatrix*w).xyz; }');
+      s.fragmentShader = s.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vW; uniform sampler2D uGrain,uPatch; uniform float uWet;')
+        .replace('#include <color_fragment>', `#include <color_fragment>\nvec3 fw=abs(normalize(cross(dFdx(vW),dFdy(vW)))); vec2 wuv=fw.y>0.6?vW.xz:(fw.x>fw.z?vW.zy:vW.xy); float patchy=texture2D(uPatch,wuv*0.09).r; diffuseColor.rgb*=1.-${stain.toFixed(2)}*smoothstep(0.35,0.75,patchy)*2.; diffuseColor.rgb*=1.-0.3*uWet;`)
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor,0.3,uWet*(0.35+0.4*patchy));')
+        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n{ vec3 g=texture2D(uGrain,wuv*${tiles.toFixed(2)}).xyz*2.-1.; float near=1.-smoothstep(18.,60.,length(vViewPosition)); vec3 k=fw.y>0.6?vec3(g.x,0.,g.y):(fw.x>fw.z?vec3(0.,g.y,g.x):vec3(g.xy,0.)); normal=normalize(normal+(viewMatrix*vec4(k,0.)).xyz*${relief.toFixed(2)}*near); }`);
+    };
+    return this.own(m);
+  }
+  private grain: Texture | null = null;
+  private patches: Texture | null = null;
 
   private own<T extends { dispose(): void }>(x: T): T {
     this.owned.push(x);
@@ -214,7 +303,8 @@ export class Stadium {
     board(108, 38.5, 52.5, -Math.PI / 2, 3.4);
   }
 
-  update(time: number): void {
+  update(time: number, dt: number): void {
+    for (const f of this.flags) f.update(dt, environment.wind);
     // Boards hold still, then slide on: constant crawling is distracting behind a penalty.
     const cycle = time / 9;
     const step = Math.floor(cycle) + Math.min(1, Math.max(0, ((cycle % 1) - 0.88) / 0.12)) ** 2;
@@ -223,6 +313,8 @@ export class Stadium {
 
   dispose(): void {
     this.owned.forEach((o) => o.dispose());
+    this.flags.forEach((f) => f.dispose());
+    this.chairs?.dispose();
     this.root.removeFromParent();
   }
 }

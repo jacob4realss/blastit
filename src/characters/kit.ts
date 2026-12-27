@@ -268,3 +268,125 @@ export function bootsTexture(kit: KitColors): CanvasTexture {
     }
   });
 }
+
+/** Colours that turn any of the drawings above into a height map: cloth mid grey, print slightly raised. */
+const FLAT = '#808080';
+const RAISED = '#b8b8b8';
+const reliefKit = (over: Partial<KitColors> = {}): KitColors => ({ ...({} as KitColors), primary: FLAT, secondary: FLAT, accent: RAISED, text: RAISED, shorts: FLAT, socks: FLAT, boots: FLAT, bootsAccent: '#989898', pattern: 'plain' as KitColors['pattern'], ...over });
+
+/** Soft creases: long curved strokes, each a ridge with a valley beside it. */
+function creases(g: CanvasRenderingContext2D, seed: number, list: [x: number, y: number, dx: number, dy: number, width: number, depth: number][]): void {
+  const rng = new Rng(seed);
+  g.save();
+  g.lineCap = 'round';
+  g.filter = 'blur(6px)';
+  for (const [x, y, dx, dy, w, depth] of list) {
+    const bend = (rng.next() - 0.5) * 0.6;
+    const l = Math.hypot(dx, dy) || 1;
+    for (const [o, c] of [[-w * 0.5, '255,255,255'], [w * 0.5, '0,0,0']] as const) {
+      g.strokeStyle = `rgba(${c},${depth})`;
+      g.lineWidth = w;
+      g.beginPath();
+      const ox = (-dy / l) * o;
+      const oy = (dx / l) * o;
+      g.moveTo(x + ox, y + oy);
+      g.quadraticCurveTo(x + dx / 2 - dy * bend + ox, y + dy / 2 + dx * bend + oy, x + dx + ox, y + dy + oy);
+      g.stroke();
+    }
+  }
+  g.restore();
+}
+
+export function jerseyRelief(team: Team, name: string, number: number, box: [number, number, number]): HTMLCanvasElement {
+  const kit = reliefKit();
+  const t = jerseyTexture({ ...team, kit, keeperKit: kit }, kit, name, number, box);
+  const c = t.image as HTMLCanvasElement;
+  t.dispose();
+  const g = c.getContext('2d')!;
+  const rng = new Rng(number * 7 + 3);
+  const W = c.width;
+  const H = c.height;
+  const sx = W / (4 * box[0]);
+  const sy = H / (box[2] - box[1]);
+  const list: Parameters<typeof creases>[2] = [];
+  for (const mid of [0.25 * W, 0.75 * W]) {
+    for (const s of [-1, 1]) {
+      // Pulled from the armpit toward the chest and the waist.
+      for (let i = 0; i < 5; i++) list.push([mid + s * 0.17 * sx, (0.27 + i * 0.018) * sy, -s * (0.05 + rng.next() * 0.07) * sx, (0.02 + i * 0.03) * sy, 9 + rng.next() * 8, 0.22]);
+      // Gathered at the sleeve.
+      for (let i = 0; i < 4; i++) list.push([mid + s * (0.2 + i * 0.03) * sx, 0.12 * sy, s * 0.012 * sx, 0.1 * sy, 8 + rng.next() * 6, 0.18]);
+    }
+    // Loose cloth over the waistband.
+    for (let i = 0; i < 9; i++) list.push([mid + (rng.next() - 0.5) * 0.3 * sx, H - (0.05 + rng.next() * 0.16) * sy, (rng.next() - 0.5) * 0.12 * sx, -(0.04 + rng.next() * 0.1) * sy, 11 + rng.next() * 12, 0.16 + rng.next() * 0.1]);
+    for (let i = 0; i < 4; i++) list.push([mid + (rng.next() - 0.5) * 0.22 * sx, (0.42 + i * 0.045) * sy, (rng.next() - 0.5) * 0.2 * sx, 0.012 * sy, 10 + rng.next() * 8, 0.15]);
+  }
+  creases(g, number + 90, list);
+  // Sewn seams: a groove with thread standing up along it.
+  const seam = (x0: number, y0: number, x1: number, y1: number) => {
+    for (const [o, col, wd, dash] of [[0, 'rgba(0,0,0,0.55)', 4, []], [6, 'rgba(255,255,255,0.6)', 2.5, [7, 5]]] as const) {
+      g.strokeStyle = col;
+      g.lineWidth = wd;
+      g.setLineDash([...dash]);
+      g.beginPath();
+      g.moveTo(x0 + (y1 === y0 ? 0 : o), y0 + (y1 === y0 ? o : 0));
+      g.lineTo(x1 + (y1 === y0 ? 0 : o), y1 + (y1 === y0 ? o : 0));
+      g.stroke();
+    }
+    g.setLineDash([]);
+  };
+  seam(0, H - 0.026 * sy, W, H - 0.026 * sy);
+  for (const mid of [0.25 * W, 0.75 * W]) for (const s of [-1, 1]) seam(mid + s * 0.185 * sx, 0.07 * sy, mid + s * 0.165 * sx, 0.27 * sy);
+  return c;
+}
+
+export function shortsRelief(number: number): HTMLCanvasElement {
+  const t = shortsTexture(reliefKit({ primary: RAISED }), number);
+  const c = t.image as HTMLCanvasElement;
+  t.dispose();
+  const g = c.getContext('2d')!;
+  const { width: W, height: H } = c;
+  const rng = new Rng(number + 40);
+  const list: Parameters<typeof creases>[2] = [];
+  for (let i = 0; i < 26; i++) list.push([rng.next() * W, H * (0.12 + rng.next() * 0.5), (rng.next() - 0.5) * 70, H * (0.12 + rng.next() * 0.3), 8 + rng.next() * 9, 0.16]);
+  // Gathers under the elastic waist.
+  for (let x = 0; x < W; x += 15) list.push([x, 8, 3, 40, 5, 0.2]);
+  creases(g, number, list);
+  return c;
+}
+
+export function bootsRelief(): HTMLCanvasElement {
+  const t = bootsTexture(reliefKit());
+  const c = t.image as HTMLCanvasElement;
+  t.dispose();
+  const g = c.getContext('2d')!;
+  // Raised strike zone, sewn panel edges and laces that stand proud and cast into each other.
+  g.lineCap = 'round';
+  g.strokeStyle = 'rgba(255,255,255,0.45)';
+  g.lineWidth = 7;
+  for (let i = 0; i < 9; i++) {
+    g.beginPath();
+    g.arc(505, 1080, 215 + i * 17, Math.PI * 1.22, Math.PI * 1.78);
+    g.stroke();
+  }
+  for (const [y, side] of Array.from({ length: 6 }, (_, i) => [555 + i * 38, i % 2] as const)) {
+    for (const [w, col] of [[24, 'rgba(0,0,0,0.7)'], [16, '#e8e8e8'], [7, '#ffffff']] as const) {
+      g.strokeStyle = col;
+      g.lineWidth = w;
+      g.beginPath();
+      g.moveTo(425, y + (side ? 15 : 0));
+      g.lineTo(590, y + (side ? 0 : 15));
+      g.stroke();
+    }
+  }
+  g.strokeStyle = 'rgba(255,255,255,0.7)';
+  g.lineWidth = 3;
+  g.setLineDash([9, 7]);
+  for (const s of [-1, 1]) {
+    g.beginPath();
+    g.moveTo(505 + s * 100, 520);
+    g.quadraticCurveTo(505 + s * 140, 720, 505 + s * 60, 830);
+    g.stroke();
+  }
+  g.setLineDash([]);
+  return c;
+}

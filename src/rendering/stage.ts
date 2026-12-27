@@ -2,6 +2,7 @@ import { AmbientLight, CubeCamera, DirectionalLight, HalfFloatType, HemisphereLi
 import { CharacterModel } from '../characters/characterModel';
 import { Rig, type RigData } from '../characters/rig';
 import { assetUrl } from '../core/assets';
+import { BALL } from '../core/config';
 import { TEAMS, type PlayerProfile, type Team } from '../gameplay/teams';
 import type { GoalNet } from '../physics/net';
 import { applyFrames, type Frame } from '../replay/frame';
@@ -9,10 +10,18 @@ import { bakeCrowdAtlas, Crowd } from '../stadium/crowd';
 import { GoalView } from '../stadium/goalView';
 import { Pitch } from '../stadium/pitch';
 import { Stadium } from '../stadium/stadium';
+import type { GroundContact } from '../gameplay/penalty';
+import type { CrowdMood } from '../stadium/crowd';
+import { TurfMap } from '../stadium/turfMap';
+import { Beams } from './air';
 import { createBall } from './ballView';
 import { ComposureRingView } from './composureRingView';
+import { type BallContact, Effects } from './effects';
+import { environment, type WeatherName } from './environment';
 import { Pipeline } from './pipeline';
+import { PlanarReflection } from './planarReflection';
 import { QUALITY, type QualityName } from './quality';
+import { Weather } from './weather';
 
 export const RIG_NAMES = ['striker_a', 'striker_b', 'keeper_a', 'keeper_b'] as const;
 export async function loadRigs(): Promise<Record<string, RigData>> {
@@ -30,7 +39,16 @@ export class Stage {
   readonly goal: GoalView;
   readonly ring = new ComposureRingView();
   private readonly stadium: Stadium;
-  private pitch: Pitch;
+  private pitch!: Pitch;
+  private turf!: TurfMap;
+  private mirror: PlanarReflection | null = null;
+  private beams: Beams | null = null;
+  weather!: Weather;
+  effects!: Effects;
+  /** Set by the game: a penalty is at the point where nothing may flash. */
+  critical = false;
+  private shownAt = -1;
+  private step = 0;
   private crowd!: Crowd;
   private atlas!: ReturnType<typeof bakeCrowdAtlas>;
   private readonly key = new DirectionalLight(0xfff8ee, 3.1);
@@ -50,11 +68,11 @@ export class Stage {
     const q = QUALITY[quality];
     this.pipeline = new Pipeline(this.scene, this.camera, q);
     host.append(this.pipeline.renderer.domElement);
-    this.pitch = new Pitch(q);
     this.goal = new GoalView(net);
     this.ball = createBall();
     this.stadium = new Stadium([TEAMS[0].kit.accent, TEAMS[1].kit.accent]);
-    this.scene.add(this.pitch.root, this.goal.root, this.ball, this.ring.mesh, this.stadium.root);
+    this.buildGround();
+    this.scene.add(this.goal.root, this.ball, this.ring.mesh, this.stadium.root);
 
     // Four corner rigs: two cast shadows, the rest arrive through the baked reflection probe and fills.
     this.key.position.set(-16, 30, 26);
@@ -107,14 +125,54 @@ export class Stage {
   }
 
   private buildCrowd(): void {
-    this.crowd?.mesh.removeFromParent();
     this.crowd?.dispose();
     const [a, b] = TEAMS;
     this.crowd = new Crowd(this.stadium.seats, this.atlas, QUALITY[this.quality].crowdDensity, [
       [a.kit.secondary, a.kit.primary, a.kit.accent],
       [b.kit.accent, b.kit.primary, '#c9b9a5'],
     ]);
-    this.scene.add(this.crowd.mesh);
+    this.scene.add(this.crowd.root);
+    this.stadium.setEmpty(QUALITY[this.quality].seats ? this.crowd.empty : []);
+  }
+
+  /** Turf, its damage, loose pieces, rain and the mirrored picture: all sized by the quality setting. */
+  private buildGround(): void {
+    const q = QUALITY[this.quality];
+    const old = [this.pitch, this.turf, this.mirror, this.beams, this.weather, this.effects];
+    this.pitch?.root.removeFromParent();
+    const storm = this.weather?.storm;
+    const thunder = this.weather?.onThunder ?? null;
+    old.forEach((o) => o?.dispose());
+    this.turf = new TurfMap(this.pipeline.renderer, q.turfMap);
+    this.turf.reset();
+    this.mirror = q.reflection > 0 ? new PlanarReflection(q.reflection) : null;
+    this.pitch = new Pitch(q, this.turf, this.mirror);
+    this.effects = new Effects(q, this.turf, (x, z, s) => this.pitch.ripple(x, z, s));
+    this.weather = new Weather(q.rain);
+    this.weather.onThunder = thunder;
+    if (storm) this.weather.storm.reduced = storm.reduced;
+    this.beams = q.airSteps > 0 ? null : new Beams();
+    this.scene.add(this.pitch.root, this.effects.particles.mesh, this.effects.shards.root, this.weather.root);
+    if (this.beams) this.scene.add(this.beams.root);
+  }
+
+  setWeather(name: WeatherName, reduced: boolean): void {
+    environment.set(name);
+    this.weather.storm.reduced = reduced;
+  }
+
+  /** Something touched the turf. `t` is the time within the penalty. */
+  onGround(c: GroundContact, t: number): void {
+    this.effects.ground(c, t);
+  }
+  onBall(c: BallContact, t: number): void {
+    this.effects.ball(c, t);
+  }
+  get raining(): number {
+    return environment.u.uRain.value;
+  }
+  react(side: 0 | 1, mood: CrowdMood): void {
+    this.crowd.react(side, mood, this.ball.position);
   }
 
   private applyShadows(): void {
@@ -130,10 +188,7 @@ export class Stage {
   setQuality(name: QualityName): void {
     if (name === this.quality) return;
     this.quality = name;
-    this.pitch.root.removeFromParent();
-    this.pitch.dispose();
-    this.pitch = new Pitch(QUALITY[name]);
-    this.scene.add(this.pitch.root);
+    this.buildGround();
     this.applyShadows();
     this.buildCrowd();
     this.pipeline.setQuality(QUALITY[name]);
@@ -155,18 +210,35 @@ export class Stage {
     this.scene.add(t.root, k.root);
   }
 
-  show(a: Frame, b: Frame, k: number, recordedNet: Float32Array | null): void {
+  show(a: Frame, b: Frame, k: number, recordedNet: Float32Array | null, replaying = false): void {
     if (!this.taker || !this.keeper) return;
     applyFrames(a, b, k, this.taker, this.keeper, this.ball);
     this.goal.update(recordedNet);
+    // Cloth and debris live in the time being shown, so slow motion slows them too.
+    const t = a.t + (b.t - a.t) * k;
+    const d = t - this.shownAt;
+    this.shownAt = t;
+    this.step = d >= 0 && d < 0.3 ? d : 0;
+    for (const m of [this.taker, this.keeper]) m.updateCloth(d >= 0 && d < 0.3 ? d : -1);
+    this.effects.update(this.step, t, replaying);
+    let i = 0;
+    const push = this.pitch.push.value;
+    const p = this.ball.position;
+    push[i++]!.set(p.x, p.y - BALL.radius, p.z, 0.09);
+    for (const m of [this.taker, this.keeper])
+      for (const toe of toes(m)) {
+        _v.setFromMatrixPosition(m.bones[toe]!.matrixWorld);
+        push[i++]!.set(_v.x, _v.y - 0.03, _v.z - 0.03, 0.1);
+      }
   }
   /** Used while a replay shows moments before the net first moved. */
   get restingNet(): Float32Array {
     return this.net.resting;
   }
 
-  setMood(excitement: number): void {
+  setMood(excitement: number, tension: number): void {
     this.crowd.excitement = excitement;
+    this.crowd.tension = tension;
   }
 
   resize(w: number, h: number): void {
@@ -190,17 +262,25 @@ export class Stage {
         c.updateProjectionMatrix();
       }
     }
-    this.pitch.update(this.time, focusPoint);
-    this.stadium.update(this.time);
-    this.crowd.update(this.time, dt);
+    environment.update(this.time, dt);
+    this.pitch.update(focusPoint, this.ball.position, this.camera);
+    this.turf.update(dt);
+    this.stadium.update(this.time, dt);
+    this.crowd.update(dt);
+    this.weather.update(dt, this.critical, this.camera, focusPoint);
+    const flash = environment.u.uFlash.value;
+    const wet = environment.u.uWet.value;
+    // Heavy cloud takes a little off the ambient light; a flash fills it for a moment.
+    this.scene.environmentIntensity = 0.6 * (1 - 0.18 * environment.u.uCloud.value) + 0.35 * flash;
     for (const [m, v] of [[this.taker, this.head.taker], [this.keeper, this.head.keeper]] as const) m?.bones[HEAD_CACHE(m)]?.getWorldPosition(v);
+    if (this.mirror && wet > 0.01) this.mirror.render(this.pipeline.renderer, this.scene, this.camera, [this.pitch.root, this.ring.mesh, this.effects.particles.mesh, ...this.weather.hidden]);
     this.pipeline.render(focus, blur);
   }
 
   dispose(): void {
     this.models.forEach((p) => void p.then((m) => m.dispose()));
     this.ring.dispose();
-    this.pitch.dispose();
+    for (const o of [this.pitch, this.turf, this.mirror, this.beams, this.weather, this.effects]) o?.dispose();
     this.stadium.dispose();
     this.crowd.dispose();
     this.pipeline.dispose();
@@ -213,4 +293,12 @@ const HEAD_CACHE = (m: CharacterModel): number => {
   let i = heads.get(m);
   if (i === undefined) heads.set(m, (i = m.bones.findIndex((b) => b.name === 'head')));
   return i;
+};
+
+const _v = new Vector3();
+const feet = new WeakMap<CharacterModel, number[]>();
+const toes = (m: CharacterModel): number[] => {
+  let t = feet.get(m);
+  if (!t) feet.set(m, (t = m.bones.flatMap((b, i) => (b.name.startsWith('toe') ? [i] : []))));
+  return t;
 };

@@ -78,6 +78,8 @@ export class Game {
     this.world = new PhysicsWorld();
     this.stage = new Stage(this.view, this.world.net, this.rigs, this.settings.quality);
     this.stage.pipeline.dynamic = this.settings.dynamicResolution;
+    this.stage.setWeather(this.settings.weather, this.settings.reducedFlashing);
+    this.stage.weather.onThunder = (s) => this.audio.thunder(s.delay, s.distance);
     this.director = new Director(this.stage.camera);
     this.resize();
     await this.stage.load((k, l) => progress(0.05 + k * 0.95, l));
@@ -129,6 +131,7 @@ export class Game {
     this.reticle = o.mode !== 'local';
     const m = (this.match = new Match(o, this.world, this.rigs));
     this.hud.setMatch(m);
+    this.stage.effects.newMatch();
     m.replayHandler = () => {
       const last = m.history[m.history.length - 1]!;
       return this.replay.start(last.outcome !== 'missed' || m.shootout.pressure() > 0.7);
@@ -144,6 +147,10 @@ export class Game {
       this.hud.refreshScore(m, r.outcome);
       const good = r.outcome === 'goal';
       this.hype = good ? 1 : r.outcome === 'saved' ? 0.75 : 0.25;
+      const ours = m.kickingTeam;
+      const theirs = (1 - ours) as 0 | 1;
+      this.stage.react(good ? ours : theirs, 'celebrate');
+      this.stage.react(good ? theirs : ours, 'despair');
       if (!good) this.audio.groan();
       this.devices.rumble(0, good ? 0.6 : 0.3, 0.8, good ? 420 : 200);
     });
@@ -153,6 +160,7 @@ export class Game {
 
   private onPenalty(m: Match, p: Penalty): void {
     this.newFrames(p);
+    this.stage.effects.newPenalty();
     this.recorder.start();
     this.hype = 0;
     const at = this.world.ballPos;
@@ -174,10 +182,15 @@ export class Game {
     });
     p.events.on('strike', (s) => {
       this.audio.kick(at, Math.min(1, s.speed / 34));
+      this.stage.effects.strike(at, s.speed, p.time);
       this.devices.rumble(0, 0.4 + p.power * 0.6, 0.4, 110);
     });
-    p.events.on('ground', (c) => c.kind === 'land' && this.audio.bodyFall(p.keeper.rig.root));
+    p.events.on('ground', (c) => {
+      this.stage.onGround(c, p.time);
+      if (c.kind === 'land') this.audio.bodyFall(p.keeper.rig.root);
+    });
     p.events.on('contact', (c) => {
+      this.stage.onBall(c, p.time);
       if (c.kind === 'net') this.audio.net(c.position, c.strength);
       else if (c.kind === 'ground') this.audio.bounce(c.position, c.strength);
       else if (c.kind === 'keeper') {
@@ -187,6 +200,8 @@ export class Game {
       } else {
         this.audio.post(c.position, c.strength);
         this.hype = Math.max(this.hype, 0.5);
+        this.stage.react(0, 'gasp');
+        this.stage.react(1, 'gasp');
       }
     });
   }
@@ -204,6 +219,7 @@ export class Game {
         this.hype = 0.12;
         break;
       case 'BALL_PLACEMENT':
+        this.stage.react(m.kickingTeam, 'applaud');
         this.hud.hideTaker();
         if (m.options.mode === 'practice') m.penalty!.skipPreparation();
         else {
@@ -339,7 +355,7 @@ export class Game {
     const p = m?.penalty ?? null;
     if (this.replay.active && m?.state === 'REPLAY') {
       const [a, b, k] = this.recorder.at(this.replay.t);
-      st.show(a, b, k, this.netAt(a, b, k));
+      st.show(a, b, k, this.netAt(a, b, k), true);
       const r = this.replay;
       this.hud.showReplay(`${r.paused ? 'Paused' : `${r.speed.toFixed(2)}x`}`);
     } else st.show(this.prev, this.cur, this.loop.alpha, null);
@@ -364,7 +380,9 @@ export class Game {
 
     this.hype *= Math.exp(-dt * (this.hype > 0.4 ? 0.12 : 0.02));
     const quietening = p && !p.result && m && ['READY', 'AIMING', 'POWER_CHARGING', 'RUN_UP', 'FOOT_PLANT', 'BALL_FLIGHT', 'KICK_CONTACT'].includes(m.state) ? 1 : 0;
-    st.setMood(Math.max(0.05, this.hype));
+    st.setMood(Math.max(0.05, this.hype), quietening * (0.55 + 0.45 * (p?.setup.pressure ?? 0)));
+    st.critical = quietening === 1;
+    this.audio.rain(st.raining);
     this.audio.mood(quietening * (0.5 + 0.5 * (p?.setup.pressure ?? 0)), this.hype);
     this.audio.heartbeat(dt, p?.setup.pressure ?? 0, quietening === 1 && this.role() !== 'watch');
     this.audio.listen(st.camera);
@@ -466,6 +484,7 @@ export class Game {
     this.audio.setVolumes(s.volumes);
     this.stage.pipeline.dynamic = s.dynamicResolution;
     this.stage.setQuality(s.quality);
+    this.stage.setWeather(s.weather, s.reducedFlashing);
     this.resize();
   }
 

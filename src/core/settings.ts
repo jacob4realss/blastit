@@ -1,6 +1,7 @@
 import type { Volumes } from '../audio/audio';
 import { defaultControls, type ControlSettings } from '../controls/devices';
 import type { ShotTiming } from './config';
+import type { WeatherName } from '../rendering/environment';
 import type { QualityName } from '../rendering/quality';
 
 export interface HudToggles {
@@ -14,6 +15,9 @@ export interface HudToggles {
 export interface Settings {
   quality: QualityName;
   dynamicResolution: boolean;
+  weather: WeatherName;
+  /** Lightning swells softly once instead of flashing twice. */
+  reducedFlashing: boolean;
   camera: 'shooter' | 'broadcast';
   assist: number;
   shotTiming: ShotTiming;
@@ -27,6 +31,8 @@ const KEY = 'penalty-sim.settings.v1';
 export const defaults = (): Settings => ({
   quality: globalThis.matchMedia?.('(pointer: coarse)').matches ? 'low' : 'high',
   dynamicResolution: true,
+  weather: 'dry',
+  reducedFlashing: !!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
   camera: 'shooter',
   assist: 0,
   shotTiming: 'ring',

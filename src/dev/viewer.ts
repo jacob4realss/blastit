@@ -49,6 +49,7 @@ const cam = new PerspectiveCamera(num('fov', 30), innerWidth / innerHeight, 0.05
 const strip = q.get('strip');
 if (strip) await renderStrip(strip);
 else {
+  models.forEach((m) => { for (let i = 0; i < 30; i++) m.updateCloth(PHYSICS.dt); });
   cam.position.set(num('x', 0), num('y', 1.1), num('z', 6));
   cam.lookAt(num('tx', num('x', 0)), num('ty', num('y', 1)), 0);
   renderer.render(scene, cam);
@@ -88,6 +89,8 @@ function keeperStrip(kind: string, rig: Rig, model: CharacterModel, times: numbe
       if (q.has('r') && m.dive && m.diveTime > m.dive.reach) m.react(q.get('r') as KeeperReaction);
       m.update(PHYSICS.dt);
       if (m.holding) m.ballInHands(target.position);
+      model.setPose(rig.root, rig.local);
+      model.updateCloth(PHYSICS.dt);
     }
     model.setPose(rig.root, rig.local);
     const d = num('d', 6);
@@ -155,6 +158,8 @@ async function renderStrip(kind: string) {
     while (now() < t) {
       m.update(PHYSICS.dt, ctl);
       time += PHYSICS.dt;
+      model.setPose(rig.root, rig.local);
+      model.updateCloth(PHYSICS.dt);
     }
     model.setPose(rig.root, rig.local);
     if (m.ballHeld.active) ball.position.copy(m.ballHeld.pos);

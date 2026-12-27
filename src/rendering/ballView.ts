@@ -1,5 +1,6 @@
 import { CanvasTexture, Mesh, MeshPhysicalMaterial, SphereGeometry, SRGBColorSpace, Vector2, Vector3 } from 'three';
 import { BALL } from '../core/config';
+import { details, dress } from '../characters/materials';
 import { canvas, normalTexture } from './textures';
 
 /** An original match ball: twelve swept panels with raised seams, computed per texel so nothing is borrowed. */
@@ -58,7 +59,7 @@ export function createBall(): Mesh {
   map.anisotropy = 8;
   const mesh = new Mesh(
     new SphereGeometry(BALL.radius, 64, 40),
-    new MeshPhysicalMaterial({ map, normalMap: normalTexture(w, height, 1.4), normalScale: new Vector2(0.7, 0.7), roughness: 0.42, clearcoat: 0.35, clearcoatRoughness: 0.35 }),
+    dress(new MeshPhysicalMaterial({ map, normalMap: normalTexture(w, height, 1.8), normalScale: new Vector2(0.8, 0.8), roughness: 0.42, clearcoat: 0.25, clearcoatRoughness: 0.35 }), { surface: 'ball', detail: details().grain, repeat: [16, 8], depth: 0.28 }),
   );
   mesh.castShadow = true;
   mesh.receiveShadow = true;

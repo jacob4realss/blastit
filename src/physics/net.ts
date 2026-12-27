@@ -28,6 +28,8 @@ export class GoalNet {
   /** +1 when the ball is inside the goal, -1 when it hits the net from outside. */
   private side = 1;
   private readonly length: Float32Array;
+  /** Diagonals of each mesh square, and every other knot along a cord. They resist distortion and sharp kinks. */
+  private readonly weak: { a: Uint16Array; b: Uint16Array; rest: Float32Array; shear: number };
   private quiet = 0;
   private readonly settled: Float32Array;
   private readonly bp = new Vector3();
@@ -51,6 +53,18 @@ export class GoalNet {
       return w.length - 1;
     };
     const cords: number[] = [];
+    const shear: number[] = [];
+    const bend: number[] = [];
+    const weave = (g: (number | undefined)[][]) =>
+      g.forEach((row, j) =>
+        row.forEach((n, i) => {
+          const link = (list: number[], a?: number, b?: number) => a !== undefined && b !== undefined && a !== b && list.push(a, b);
+          link(shear, n, g[j + 1]?.[i + 1]);
+          link(shear, row[i + 1], g[j + 1]?.[i]);
+          link(bend, n, row[i + 2]);
+          link(bend, n, g[j + 2]?.[i]);
+        }),
+      );
     const sheet: number[][] = [];
     for (let j = 0; j <= nt + nb; j++) {
       const row: number[] = [];
@@ -74,6 +88,7 @@ export class GoalNet {
         if (i < nx) cords.push(sheet[j]![i]!, sheet[j]![i + 1]!);
         if (j < nt + nb) cords.push(sheet[j]![i]!, sheet[j + 1]![i]!);
       }
+    weave(sheet);
     for (const side of [0, nx]) {
       const x = side === 0 ? -half : half;
       const grid: number[][] = [];
@@ -89,6 +104,7 @@ export class GoalNet {
         }
         grid.push(col);
       }
+      weave(grid);
       for (let a = 0; a <= nt; a++)
         for (let b = 0; b <= nb; b++) {
           if (a < nt && b > 0) cords.push(grid[a]![b]!, grid[a + 1]![b]!);
@@ -116,6 +132,14 @@ export class GoalNet {
       const i = cords[c * 2]! * 3;
       const j = cords[c * 2 + 1]! * 3;
       this.length[c] = Math.hypot(p[i]! - p[j]!, p[i + 1]! - p[j + 1]!, p[i + 2]! - p[j + 2]!) * NET.slack;
+    }
+    const weak = [...shear, ...bend];
+    const far = weak.length / 2;
+    this.weak = { a: new Uint16Array(far), b: new Uint16Array(far), rest: new Float32Array(far), shear: shear.length / 2 };
+    for (let c = 0; c < far; c++) {
+      const i = (this.weak.a[c] = weak[c * 2]!) * 3;
+      const j = (this.weak.b[c] = weak[c * 2 + 1]!) * 3;
+      this.weak.rest[c] = Math.hypot(p[i]! - p[j]!, p[i + 1]! - p[j + 1]!, p[i + 2]! - p[j + 2]!);
     }
     // Let gravity form the natural sag once, then treat that as the resting shape.
     for (let i = 0; i < 360; i++) this.substep(1 / 120, false, 4);
@@ -193,6 +217,34 @@ export class GoalNet {
     return impulse;
   }
 
+  /** Shear holds the squares roughly square; bending keeps cords from folding back on themselves. */
+  private holdShape(): void {
+    const { pos, invMass } = this;
+    const { a, b, rest, shear } = this.weak;
+    for (let c = 0; c < rest.length; c++) {
+      const i = a[c]! * 3;
+      const j = b[c]! * 3;
+      const wa = invMass[a[c]!]!;
+      const wb = invMass[b[c]!]!;
+      if (wa + wb === 0) continue;
+      const dx = pos[j]! - pos[i]!;
+      const dy = pos[j + 1]! - pos[i + 1]!;
+      const dz = pos[j + 2]! - pos[i + 2]!;
+      const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      const L = rest[c]!;
+      // Loose twine gives freely within a range and only then pushes back.
+      const want = c < shear ? Math.max(L * NET.shearMin, Math.min(L * NET.shearMax, d)) : Math.max(L * NET.bendMin, d);
+      if (want === d || d < 1e-6) continue;
+      const s = ((d - want) / d / (wa + wb)) * NET.shapeStiffness;
+      pos[i] = pos[i]! + dx * s * wa;
+      pos[i + 1] = pos[i + 1]! + dy * s * wa;
+      pos[i + 2] = pos[i + 2]! + dz * s * wa;
+      pos[j] = pos[j]! - dx * s * wb;
+      pos[j + 1] = pos[j + 1]! - dy * s * wb;
+      pos[j + 2] = pos[j + 2]! - dz * s * wb;
+    }
+  }
+
   private substep(h: number, withBall: boolean, iterations: number): boolean {
     const { pos, prev, invMass, rest, count } = this;
     const keep = Math.max(0, 1 - NET.damping * h);
@@ -210,6 +262,7 @@ export class GoalNet {
       prev[i + 2] = z;
     }
     let touched = false;
+    this.holdShape();
     const { cords, length } = this;
     const m = length.length;
     // The ball meets the cords after each constraint sweep, so cord tension decelerates it.

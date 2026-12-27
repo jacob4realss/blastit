@@ -75,6 +75,11 @@ export const GOAL = {
 } as const;
 
 export const NET = {
+  /** Shape-keeping: how far a square may lean and a cord may fold before it resists, and how firmly. */
+  shearMin: 0.82,
+  shearMax: 1.12,
+  bendMin: 0.86,
+  shapeStiffness: 0.12,
   cell: 0.122,
   /** Effective mass of one knot including the cord around it. */
   nodeMass: 0.011,

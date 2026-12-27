@@ -1,3 +1,4 @@
+import { WEATHERS, type WeatherName } from '../rendering/environment';
 import { ACTION_LABEL, ACTIONS, AXES, keyGlyph, PAD_GLYPH } from '../controls/bindings';
 import { defaultControls } from '../controls/devices';
 import { KEEPER, type Difficulty } from '../core/config';
@@ -67,6 +68,9 @@ export const screens = {
         { type: 'node', node: el('p.note', {}, 'Composure Ring: press shoot when the ring is green, hold for power. Classic Timing: hold for power, then press again as the boot meets the ball. A change applies from the next penalty.') },
         { type: 'heading', label: 'Picture' },
         { type: 'choice', label: 'Quality', options: (['low', 'medium', 'high', 'ultra'] as const).map((v) => ({ label: v[0]!.toUpperCase() + v.slice(1), value: v })), get: () => s.quality, set: (v) => ((s.quality = v), apply()) },
+        { type: 'choice', label: 'Weather', options: (Object.keys(WEATHERS) as WeatherName[]).map((v) => ({ label: WEATHERS[v].label, value: v })), get: () => s.weather, set: (v) => ((s.weather = v), apply()) },
+        { type: 'choice', label: 'Reduced flashing', options: onOff, get: () => s.reducedFlashing, set: (v) => ((s.reducedFlashing = v), apply()) },
+        { type: 'node', node: el('p.note', {}, 'Weather changes the picture and the sound, never the flight of the ball. Lightning appears only in a thunderstorm and never while a penalty is being taken.') },
         { type: 'choice', label: 'Adaptive resolution', options: onOff, get: () => s.dynamicResolution, set: (v) => ((s.dynamicResolution = v), apply()) },
         { type: 'choice', label: 'Shooting camera', options: [{ label: 'Behind taker', value: 'shooter' }, { label: 'Broadcast', value: 'broadcast' }], get: () => s.camera, set: (v) => ((s.camera = v), apply()) },
         { type: 'choice', label: 'Replays', options: onOff, get: () => s.replays, set: (v) => ((s.replays = v), apply()) },
