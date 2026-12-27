@@ -4,7 +4,7 @@
 | Area | State | Checked by |
 |---|---|---|
 | Ball flight, drag, Magnus, posts, line calls | done | unit tests |
-| Net that deforms and holds the ball | done | 160 random shots, none escape |
+| Net with shear, bending and friction that holds the ball | done | 80 random shots, none escape; chip against power test |
 | Aim, power, shot types, dispersion | done | unit tests; `tools/sim/wide.ts` |
 | Composure ring (default): capture at the press, own power bar, pace by rating and occasion | done | unit tests, e2e with keyboard, emulated pad and simulated touch, screenshots |
 | Classic Timing (setting): timed finish, late press ignored | done | unit tests, emulated-pad e2e |
@@ -13,12 +13,13 @@
 | Keeper AI, 5 levels | done | fairness test, batches |
 | Shootout rules, early finish, sudden death | done | unit tests, full simulated matches |
 | Modes: shootout, taker, goalkeeper, two players, practice | done | two-player: rules and inputs tested, not played by two people |
-| Night stadium, crowd, turf, 4 quality presets | done | screenshots |
+| Night stadium, reacting crowd, wearing turf, 4 quality presets | done | screenshots |
+| Feet locked to the ground, torn turf, particles, cloth, weather, storm | done | unit tests, e2e, screenshots; see [docs/SYSTEMS.md](docs/SYSTEMS.md) |
 | Cameras, multi-angle replay with speed and frame step | done | replay test, screenshots |
 | Touch controls, upright and sideways phones | done, one player only | e2e with simulated touches, screenshots; no real phone yet |
 | Menus, HUD, remapping, controller test, diagnostics | done | e2e |
 
-Last batch with the ring (100 kicks each, computer against computer): beginner 85% goals, 11% saved; professional 77%, 19%; elite 72%, 25%; the rest hit the frame. With 100 kicks each figure is good to about 4 points either way.
+Last batch with the ring (300 kicks each, computer against computer): professional 77% goals, 17% saved; world class 73%, 21%; elite 69%, 25%. Beginner, 90 kicks: 82%, 13%. The rest hit the frame. With 300 kicks each figure is good to about 2.5 points either way.
 
 Same taker, aim (3.1 m wide, 1.7 m high), power 0.6 and seeds, 100 kicks per ring size against the professional keeper:
 
@@ -31,13 +32,13 @@ Same taker, aim (3.1 m wide, 1.7 m high), power 0.6 and seeds, 100 kicks per rin
 A placement that far from the keeper forgives yellow; aims nearer the frame do not.
 
 ## Not verified
-- **Frame rate.** Built on a machine without a GPU. 60 FPS is a target, not a measurement. Per frame at 720p: low 59 draws / 0.39 M triangles, high 96 / 1.8 M, ultra 96 / 3.2 M. Check with F3.
+- **Frame rate.** Built on a machine without a GPU. 60 FPS is a target, not a measurement. Per frame at 720p, dry: low 123 draws / 0.47 M triangles, medium 143 / 1.4 M, high 178 / 2.2 M, ultra 178 / 3.3 M; rain adds the mirrored picture (high 252 / 2.6 M). Script time here about 2 ms, 8 ms at worst (`tools/cost.mjs`). The new effects cost more GPU time than the last version. Check with F3.
 - **Real DualShock 4**, its vibration and Bluetooth latency. Tests use an emulated pad.
 - **Sound by ear.** All audio is synthesised in code and has only been run, not listened to.
 - Browsers other than Chromium; real phones, their speed and sound.
 
 ## Limitations
-- Animation is procedural with IK, not motion capture. Faces do not move. Cloth and hair are rigid.
+- Animation is procedural with IK, not motion capture. Faces do not move. Hair is rigid. Shirts do not collide with arms.
 - Two body models per role, reused across a squad.
 - Crowd members are flat images of posed characters.
 - AI takers rarely miss the target outright (0% in the last batch; real takers do so more often).

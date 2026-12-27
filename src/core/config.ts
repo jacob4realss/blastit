@@ -92,6 +92,11 @@ export const NET = {
   stiffness: 0.4,
   /** Share of the cord reaction felt by the ball per sweep: lower means a deeper, softer catch. */
   yield: 0.2,
+  /**
+   * Twine slipping through its knots takes speed off at a steady rate, m/s2, however slow the ball. It is
+   * what stops a chip within a hand's breadth or two while a hard shot still stretches the whole panel.
+   */
+  friction: 60,
   cordRadius: 0.004,
   sleepSpeed: 0.02,
 } as const;
@@ -209,18 +214,21 @@ export const KEEPER: {
   crouch: number;
   shuffleSpeed: number;
   maxLateral: number;
+  /** Hands this near a ball on the chest can close over it, metres: about a forearm and hand. */
+  armsClose: number;
   levels: Record<Difficulty, KeeperTuning>;
 } = {
   z: 0.32,
   crouch: 0.14,
   shuffleSpeed: 1.5,
   maxLateral: 1.6,
+  armsClose: 0.6,
   levels: {
     beginner: { label: 'Beginner', reaction: [0.35, 0.5], diveSpeed: 3.7, anticipate: 0.5, reading: 0.05, trackingError: 0.34, holdCentre: 0.2, catchSkill: 0.2 },
     amateur: { label: 'Amateur', reaction: [0.28, 0.4], diveSpeed: 4.1, anticipate: 0.6, reading: 0.22, trackingError: 0.25, holdCentre: 0.13, catchSkill: 0.35 },
     professional: { label: 'Professional', reaction: [0.22, 0.32], diveSpeed: 4.6, anticipate: 0.7, reading: 0.42, trackingError: 0.17, holdCentre: 0.09, catchSkill: 0.5 },
-    worldClass: { label: 'World class', reaction: [0.17, 0.26], diveSpeed: 4.95, anticipate: 0.73, reading: 0.58, trackingError: 0.12, holdCentre: 0.07, catchSkill: 0.65 },
-    elite: { label: 'Elite', reaction: [0.15, 0.23], diveSpeed: 5.25, anticipate: 0.76, reading: 0.72, trackingError: 0.09, holdCentre: 0.06, catchSkill: 0.75 },
+    worldClass: { label: 'World class', reaction: [0.17, 0.26], diveSpeed: 5, anticipate: 0.73, reading: 0.64, trackingError: 0.12, holdCentre: 0.07, catchSkill: 0.65 },
+    elite: { label: 'Elite', reaction: [0.14, 0.21], diveSpeed: 5.4, anticipate: 0.76, reading: 0.88, trackingError: 0.07, holdCentre: 0.06, catchSkill: 0.75 },
   },
 };
 

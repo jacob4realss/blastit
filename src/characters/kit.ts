@@ -274,26 +274,38 @@ const FLAT = '#808080';
 const RAISED = '#b8b8b8';
 const reliefKit = (over: Partial<KitColors> = {}): KitColors => ({ ...({} as KitColors), primary: FLAT, secondary: FLAT, accent: RAISED, text: RAISED, shorts: FLAT, socks: FLAT, boots: FLAT, bootsAccent: '#989898', pattern: 'plain' as KitColors['pattern'], ...over });
 
-/** Soft creases: long curved strokes, each a ridge with a valley beside it. */
+/**
+ * Soft creases: long curved strokes, each a ridge with a valley beside it. Drawn small and enlarged,
+ * which softens them for free; canvas blur filters are slow and missing in Safari.
+ */
 function creases(g: CanvasRenderingContext2D, seed: number, list: [x: number, y: number, dx: number, dy: number, width: number, depth: number][]): void {
   const rng = new Rng(seed);
-  g.save();
-  g.lineCap = 'round';
-  g.filter = 'blur(6px)';
+  const { width: W, height: H } = g.canvas;
+  const k = 1 / 8;
+  const small = document.createElement('canvas');
+  small.width = Math.ceil(W * k);
+  small.height = Math.ceil(H * k);
+  const s = small.getContext('2d', { willReadFrequently: true })!;
+  s.scale(k, k);
+  s.lineCap = 'round';
   for (const [x, y, dx, dy, w, depth] of list) {
     const bend = (rng.next() - 0.5) * 0.6;
     const l = Math.hypot(dx, dy) || 1;
     for (const [o, c] of [[-w * 0.5, '255,255,255'], [w * 0.5, '0,0,0']] as const) {
-      g.strokeStyle = `rgba(${c},${depth})`;
-      g.lineWidth = w;
-      g.beginPath();
+      s.strokeStyle = `rgba(${c},${depth})`;
+      s.lineWidth = w;
+      s.beginPath();
       const ox = (-dy / l) * o;
       const oy = (dx / l) * o;
-      g.moveTo(x + ox, y + oy);
-      g.quadraticCurveTo(x + dx / 2 - dy * bend + ox, y + dy / 2 + dx * bend + oy, x + dx + ox, y + dy + oy);
-      g.stroke();
+      s.moveTo(x + ox, y + oy);
+      s.quadraticCurveTo(x + dx / 2 - dy * bend + ox, y + dy / 2 + dx * bend + oy, x + dx + ox, y + dy + oy);
+      s.stroke();
     }
   }
+  g.save();
+  g.imageSmoothingEnabled = true;
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(small, 0, 0, W, H);
   g.restore();
 }
 

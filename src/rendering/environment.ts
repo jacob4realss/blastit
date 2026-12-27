@@ -3,7 +3,7 @@ import { Rng } from '../utils/rng';
 
 export type WeatherName = 'dry' | 'damp' | 'rain' | 'storm';
 export const WEATHERS: Record<WeatherName, { label: string; wet: number; rain: number; mist: number; wind: number; cloud: number }> = {
-  dry: { label: 'Dry', wet: 0, rain: 0, mist: 0.13, wind: 1.2, cloud: 0.25 },
+  dry: { label: 'Dry', wet: 0, rain: 0, mist: 0.07, wind: 1.2, cloud: 0.25 },
   damp: { label: 'Damp', wet: 0.5, rain: 0, mist: 0.24, wind: 1.6, cloud: 0.55 },
   rain: { label: 'Heavy rain', wet: 1, rain: 1, mist: 0.23, wind: 3.6, cloud: 0.9 },
   storm: { label: 'Thunderstorm', wet: 1, rain: 1, mist: 0.26, wind: 5.5, cloud: 1 },
@@ -20,7 +20,7 @@ export class Environment {
     uTime: { value: 0 },
     uWet: { value: 0 },
     uRain: { value: 0 },
-    uMist: { value: 0.13 },
+    uMist: { value: 0.07 },
     uCloud: { value: 0.25 },
     /** Horizontal wind, m/s in x and z. */
     uWind: { value: new Vector2(1, 0.2) },

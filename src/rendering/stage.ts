@@ -156,6 +156,11 @@ export class Stage {
     if (this.beams) this.scene.add(this.beams.root);
   }
 
+  /** Sweat shows on skin and shirt as the shootout goes on; both have played a match already. */
+  setEffort(round: number): void {
+    for (const m of [this.taker, this.keeper]) if (m) m.sweat.value = Math.min(1, 0.3 + 0.07 * round);
+  }
+
   setWeather(name: WeatherName, reduced: boolean): void {
     environment.set(name);
     this.weather.storm.reduced = reduced;

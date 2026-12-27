@@ -3,7 +3,7 @@
 | Asset | Source | Licence |
 |---|---|---|
 | `public/assets/characters/*` bodies, skin, hair, eyes, brows | Built by `tools/assets` from the MakeHuman system assets | CC0 |
-| Kits, badges, boots, gloves, sponsor boards, ball, turf, net, stadium, crowd | Drawn or generated in code here | original |
+| Kits, badges, boots, gloves, sponsor boards, ball, turf, net, stadium, crowd, weather, all normal and roughness maps | Drawn or generated in code here | original |
 | All sound | Synthesised in `src/audio` | original |
 | Archivo typeface | `@fontsource-variable/archivo` | OFL 1.1 |
 | three, Rapier | npm | MIT, Apache 2.0 |

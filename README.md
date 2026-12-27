@@ -26,6 +26,10 @@ A ring on the grass swells and shrinks around the ball. The instant you press sh
 
 Settings > Shot timing switches to Classic Timing: hold for power, then press again as the boot meets the ball. Only one of the two ever applies.
 
+### Weather
+
+Settings > Picture > Weather: Dry, Damp, Heavy rain or Thunderstorm. It changes the picture and the sound, never the ball. Lightning appears only in a thunderstorm, never while a kick is being taken, and *Reduced flashing* softens it.
+
 ### Single file
 
     npm run release      # release/Eleven.html (opens without a server) and release/eleven-metres-source.zip
@@ -33,4 +37,4 @@ Settings > Shot timing switches to Classic Timing: hold for power, then press ag
 Everything can be remapped in Settings. F3 opens diagnostics.
 
 The earlier BlastIt game is kept, unmodified, in `legacy/blastit` (`npm run legacy`).
-See [DEVELOPMENT.md](DEVELOPMENT.md) for status and [CLAUDE.md](CLAUDE.md) for the rules of the codebase.
+See [DEVELOPMENT.md](DEVELOPMENT.md) for status, [docs/SYSTEMS.md](docs/SYSTEMS.md) for the graphics and animation systems, and [CLAUDE.md](CLAUDE.md) for the rules of the codebase.

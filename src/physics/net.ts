@@ -2,6 +2,9 @@ import { Vector3 } from 'three';
 import { BALL, GOAL, NET, PHYSICS } from '../core/config';
 
 const HARD_LIMIT = 1.1;
+const IDLE_SUBSTEPS = 2;
+/** The natural hang is the same for every net, so it is worked out once. */
+let hung: Float32Array | null = null;
 const smooth = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 
 /**
@@ -142,9 +145,14 @@ export class GoalNet {
       this.weak.rest[c] = Math.hypot(p[i]! - p[j]!, p[i + 1]! - p[j + 1]!, p[i + 2]! - p[j + 2]!);
     }
     // Let gravity form the natural sag once, then treat that as the resting shape.
-    for (let i = 0; i < 360; i++) this.substep(1 / 120, false, 4);
-    this.prev.set(this.pos);
-    this.settled = this.pos.slice();
+    // Same step and sweeps as when it hangs undisturbed in play, or it would shift the moment it woke.
+    if (!hung) {
+      for (let i = 0; i < 1050; i++) this.substep(PHYSICS.dt / IDLE_SUBSTEPS, false, NET.iterations, i < 900 ? 3 : 8);
+      hung = this.pos.slice();
+    }
+    this.pos.set(hung);
+    this.prev.set(hung);
+    this.settled = hung;
     this.asleep = true;
   }
 
@@ -173,7 +181,7 @@ export class GoalNet {
     let impulse = 0;
     if (near) {
       this.gather(ballPos, speed * dt + 0.3);
-      const n = this.near.length === 0 ? 1 : speed > 3 ? NET.contactSubsteps : 2;
+      const n = this.near.length > 0 && speed > 3 ? NET.contactSubsteps : IDLE_SUBSTEPS;
       const h = dt / n;
       this.bv.copy(ballVel);
       this.bp.copy(ballPos).addScaledVector(ballVel, -dt);
@@ -199,6 +207,7 @@ export class GoalNet {
         // A net only absorbs energy, and gives back very little of it on the recoil.
         after = Math.max(-Math.abs(into), Math.min(Math.abs(into), after));
         if (after < 0) after *= Math.max(0, 1 - 40 * h);
+        else after = Math.max(0, after - NET.friction * h);
         this.bv.multiplyScalar(Math.max(0, 1 - 4 * h)).addScaledVector(this.press, after);
         const flat = Math.hypot(this.bv.x, this.bv.z);
         if (flat > entry) {
@@ -211,7 +220,7 @@ export class GoalNet {
         ballVel.copy(this.bv);
         ballPos.copy(this.bp);
       }
-    } else this.substep(dt, false, NET.iterations);
+    } else for (let s = 0; s < IDLE_SUBSTEPS; s++) this.substep(dt / IDLE_SUBSTEPS, false, NET.iterations);
     this.trackMotion(dt);
     this.version++;
     return impulse;
@@ -245,9 +254,9 @@ export class GoalNet {
     }
   }
 
-  private substep(h: number, withBall: boolean, iterations: number): boolean {
+  private substep(h: number, withBall: boolean, iterations: number, damping: number = NET.damping): boolean {
     const { pos, prev, invMass, rest, count } = this;
-    const keep = Math.max(0, 1 - NET.damping * h);
+    const keep = Math.max(0, 1 - damping * h);
     const g = PHYSICS.gravity * h * h;
     for (let n = 0, i = 0; n < count; n++, i += 3) {
       if (invMass[n] === 0) continue;
@@ -296,6 +305,13 @@ export class GoalNet {
       }
       // The rear top edge hangs from the stanchions on elastic ties.
       for (const n of this.softNodes) for (let i = n * 3; i < n * 3 + 3; i++) pos[i] = pos[i]! + (rest[i]! - pos[i]!) * 0.06;
+    }
+    // Twine lying against a ball at rest drags on it and lies still instead of chattering.
+    if (withBall && this.bv.lengthSq() < 0.25) {
+      for (const n of this.near) {
+        if (invMass[n] === 0) continue;
+        for (let i = n * 3; i < n * 3 + 3; i++) prev[i] = prev[i]! + (pos[i]! - prev[i]!) * 0.7;
+      }
     }
     return touched;
   }
@@ -401,7 +417,7 @@ export class GoalNet {
       }
     }
     this.maxDisplacement = Math.sqrt(d2);
-    this.quiet = Math.sqrt(v2) / dt < NET.sleepSpeed * 2 ? this.quiet + dt : 0;
+    this.quiet = (Math.sqrt(v2) * IDLE_SUBSTEPS) / dt < NET.sleepSpeed * 2 ? this.quiet + dt : 0;
     if (this.quiet > 0.6) this.asleep = true;
   }
 }

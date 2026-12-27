@@ -61,12 +61,12 @@ vec3 turf(vec2 p, vec2 to){
   float big=texture2D(uNoise,p*0.021).r;
   float mid=texture2D(uNoise,p*0.13+0.37).r;
   float fine=texture2D(uNoise,p*1.9).r;
-  float sheen=lean*(-to.y)*0.42+lean*0.09;
+  float sheen=lean*(-to.y)*0.55+lean*0.12;
   vec3 press=turfPress(p);
   sheen=mix(sheen,-dot(press.xy,to)*0.75-0.12,clamp(press.z,0.,1.)*0.85);
   vec3 c=mix(vec3(0.034,0.110,0.014),vec3(0.056,0.160,0.023),clamp(0.45+sheen,0.,1.3));
   // Thicker, darker growth in some places, thinner and paler in others.
-  c*=0.74+0.34*big+0.22*mid;
+  c*=(0.74+0.34*big+0.22*mid)*(1.+lean*(-to.y*0.10+0.03));
   c=mix(c,c*vec3(1.32,1.08,0.78),smoothstep(0.56,0.78,texture2D(uNoise,p*0.047+0.71).r)*0.55);
   c=mix(c,c*vec3(0.78,0.92,0.9),smoothstep(0.55,0.75,texture2D(uNoise,p*0.083+0.11).r)*0.5);
   // Two turned, unrelated scales, so the small pattern never lines up into a grid.

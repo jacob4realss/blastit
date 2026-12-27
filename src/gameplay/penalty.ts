@@ -475,7 +475,7 @@ export class Penalty {
     if (c.part === 'chest') {
       // Straight at the body: the arms only have to close over it.
       const { rig, dive } = this.keeper;
-      return (!dive || dive.standing) && (['L', 'R'] as const).every((s) => rig.pos[rig.b[s].hand]!.distanceTo(c.position) < 0.42);
+      return (!dive || dive.standing) && (['L', 'R'] as const).every((s) => rig.pos[rig.b[s].hand]!.distanceTo(c.position) < KEEPER.armsClose);
     }
     if (!c.part?.startsWith('hand')) return false;
     const { rig } = this.keeper;

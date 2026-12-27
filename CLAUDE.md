@@ -11,6 +11,8 @@ Penalties only. No open world, full matches, career mode or unrelated systems.
 - The ring belongs to the taker: keep it out of `KeeperView` and hide it when the person is in goal.
 - Simulation: fixed 120 Hz, SI units, seeded `Rng` only (no `Math.random`, no clock). Same options and inputs give the same match.
 - `gameplay/`, `goalkeeper/`, `physics/`, `animation/` never import from `rendering/`, `stadium/`, `audio/`, `ui/`, `cameras/`. Visuals read state and never change it.
+- Weather and effects follow the simulation's `ground`, `contact` and `strike` events and never feed back into it. No lightning between READY and the end of the flight.
+- No canvas `filter`: slow, and absent in Safari.
 - Tunables live in `src/core/config.ts`.
 - Original or licensed material only: fictional teams, players and sponsors; no FIFA or club assets. Record each asset in `docs/ASSETS.md`. The MakeHuman shoe texture carries a real logo; do not use it.
 - Reference projects are for study. basicfootball is all rights reserved; soccer.io and BlastIt ship no licence file.
@@ -34,7 +36,9 @@ Goal line z = 0, pitch +z, net -z, spot z = 11, up +y. +x is the shooter's right
     node tools/play.mjs "<query>" out 'js step'      # drive the game, one screenshot per step
     /viewer.html?who=0&strip=kick&t=-0.6:0.4:8       # animation contact sheets
 
-Query options: `debug` (exposes `window.game`), `mode`, `seed`, `timing=classic`, `quality`, `nointro`, `noreplay`.
+Query options: `debug` (exposes `window.game`), `mode`, `seed`, `timing=classic`, `quality`, `weather=dry|damp|rain|storm`, `nointro`, `noreplay`.
+
+Graphics: `node tools/views.mjs <dir> "<query>" [views]` takes the same pictures every time (compare before and after); `node tools/cost.mjs [weather]` gives draws, triangles and script time; `tools/sim/feet.ts`, `saves.ts`, `netPush.ts` measure feet, saves and the net. Status per system: `docs/SYSTEMS.md`.
 
 ## Before finishing a change
 Typecheck, unit tests, e2e, look at screenshots of what changed, update DEVELOPMENT.md.

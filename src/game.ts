@@ -161,6 +161,7 @@ export class Game {
   private onPenalty(m: Match, p: Penalty): void {
     this.newFrames(p);
     this.stage.effects.newPenalty();
+    this.stage.setEffort(this.match?.shootout.round ?? 0);
     this.recorder.start();
     this.hype = 0;
     const at = this.world.ballPos;
