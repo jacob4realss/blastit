@@ -40,6 +40,30 @@ export const SURFACE = {
   glove: { restitution: 0.22, friction: 0.8 },
 } as const;
 
+/** Shape of the pitch, metres. The ball's plane stays exactly level: see physics/ground.ts. */
+export const TURF = {
+  relief: 0.0055,
+  /** Dead level round the penalty spot, then easing into the relief. */
+  levelRadius: 0.3,
+  levelFade: 0.7,
+} as const;
+
+/** How feet meet the ground and how the hips ride over them. */
+export const GROUNDING = {
+  stiffness: 420,
+  damping: 30,
+  maxSink: 0.05,
+  /** Downward speed given to the hips by a running footfall, m/s. */
+  footfall: 0.32,
+  /** A planted foot is held in place until the body has moved this far from it, then it steps. */
+  stepAt: 0.07,
+  stepTime: 0.2,
+  stepLift: 0.045,
+  tiltRate: 18,
+  balanceRate: 3,
+  maxBalance: 0.035,
+} as const;
+
 export const GOAL = {
   /** Inside measurements. */
   width: 7.32,

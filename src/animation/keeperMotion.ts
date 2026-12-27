@@ -3,10 +3,15 @@ import { lat, SIDES, type Rig, type Side } from '../characters/rig';
 import { KEEPER, PHYSICS } from '../core/config';
 import { bump, clamp, damp, lerp, ramp, smooth } from '../utils/math';
 import { PoseBlender } from './blender';
+import { Grounding, penetration } from './grounding';
 import { BodyPose, placeFoot, solveBody } from './bodyPose';
 
 export type KeeperGesture = 'none' | 'raise' | 'point' | 'distract' | 'intimidate';
 export type KeeperPhase = 'ready' | 'dive' | 'down' | 'recover' | 'react';
+/** What a viewer would call this moment of a save. */
+export type SavePhase = 'ready' | 'anticipation' | 'weightTransfer' | 'pushOff' | 'extension' | 'interception' | 'landing' | 'sliding' | 'grounded' | 'recovery';
+/** Which part of the body the attempt is built around. */
+export type SaveStyle = 'twoHands' | 'oneHand' | 'foot';
 export type KeeperReaction = 'roar' | 'fist' | 'dejected' | 'slapGround' | 'calm';
 
 const X = new Vector3(1, 0, 0);
@@ -15,6 +20,10 @@ const Z = new Vector3(0, 0, 1);
 const _q = new Quaternion();
 const _v = new Vector3();
 const LIE = 0.225;
+/** Hips have to travel this far before a keeper gives up the second hand to gain reach, metres. */
+const ONE_HAND = 1.2;
+/** Friction of a body on turf, m/s^2. */
+const SLIDE = 11;
 
 /** A committed save attempt. Everything is fixed at push-off except small hand corrections. */
 export interface Dive {
@@ -31,6 +40,7 @@ export interface Dive {
   land: number;
   lean: number;
   standing: boolean;
+  style: SaveStyle;
 }
 
 /**
@@ -65,12 +75,17 @@ export class KeeperMotion {
   private readonly feet = { L: { x: 0.3, from: 0.3, to: 0.3, t: 1 }, R: { x: -0.3, from: -0.3, to: -0.3, t: 1 } };
   private readonly blend = new PoseBlender();
   private readonly lastPelvis = new Vector3();
+  readonly ground: Grounding;
+  private lift = 0;
 
   constructor(readonly rig: Rig) {
+    this.ground = new Grounding(rig);
     this.reset();
   }
 
   reset(): void {
+    this.ground.reset();
+    this.lift = 0;
     this.phase = 'ready';
     this.dive = null;
     this.x = 0;
@@ -85,7 +100,7 @@ export class KeeperMotion {
     this.composeReady(this.pose, 0);
     this.blend.out.copy(this.pose);
     this.blend.start(0.001);
-    solveBody(this.rig, this.blend.update(1, this.pose));
+    this.solve(1);
   }
 
   /** Distance from pelvis to wrist with the body fully extended. */
@@ -110,7 +125,7 @@ export class KeeperMotion {
       const crouched = p.y;
       const needRise = Math.max(0, y - (crouched + R * 0.93));
       const vy = Math.min(3.1, Math.sqrt(2 * PHYSICS.gravity * needRise) * 1.05);
-      d = { dir: Math.sign(dx) || 1, target, start: p.clone(), push: vy > 0.3 ? 0.26 : 0.22, vx: 0, vy, y0: y < 0.75 ? lerp(0.42, 0.66, y / 0.75) : vy > 0.3 ? this.rig.hipHeight - 0.03 : this.rig.hipHeight - 0.09, reach: 0, land: Infinity, lean: clamp(dx * 0.5, -0.3, 0.3), standing: true };
+      d = { dir: Math.sign(dx) || 1, target, start: p.clone(), push: vy > 0.3 ? 0.26 : 0.22, vx: 0, vy, y0: y < 0.75 ? lerp(0.42, 0.66, y / 0.75) : vy > 0.3 ? this.rig.hipHeight - 0.03 : this.rig.hipHeight - 0.09, reach: 0, land: Infinity, lean: clamp(dx * 0.5, -0.3, 0.3), standing: true, style: y < 0.5 && dist > 0.2 ? 'foot' : 'twoHands' };
       d.reach = d.push + (vy > 0.3 ? (vy / PHYSICS.gravity) * 0.9 : 0.02);
     } else {
       // Pelvis height when the hands arrive, and the lateral reach left over at that height.
@@ -124,7 +139,7 @@ export class KeeperMotion {
       const vy = clamp((hp - y0) / fly + 0.5 * PHYSICS.gravity * fly, -1.6, 3.1);
       const drop = y0 - LIE;
       const airtime = (vy + Math.sqrt(vy * vy + 2 * PHYSICS.gravity * drop)) / PHYSICS.gravity;
-      d = { dir: Math.sign(dx), target, start: p.clone(), push, vx, vy, y0, reach: push + fly, land: push + airtime, lean: clamp(Math.atan2(rx, y - hp), 0.5, 1.62), standing: false };
+      d = { dir: Math.sign(dx), target, start: p.clone(), push, vx, vy, y0, reach: push + fly, land: push + airtime, lean: clamp(Math.atan2(rx, y - hp), 0.5, 1.62), standing: false, style: dist - rx > ONE_HAND ? 'oneHand' : 'twoHands' };
     }
     this.dive = d;
     this.diveTime = 0;
@@ -211,8 +226,35 @@ export class KeeperMotion {
         }
         break;
     }
+    p.grip.w = 0;
     if (this.hold > 0) this.cradle(p);
-    solveBody(this.rig, this.blend.update(dt, p));
+    this.solve(dt);
+  }
+
+  private solve(dt: number): void {
+    const { rig } = this;
+    solveBody(rig, this.ground.apply(this.blend.update(dt, this.pose), dt));
+    // Hips, knees and elbows rest on the turf, never in it.
+    const deep = penetration(rig);
+    this.lift += (deep - this.lift) * (deep > this.lift ? 1 - Math.exp(-90 * dt) : 1 - Math.exp(-14 * dt));
+    if (this.lift < 1e-4) return;
+    rig.root.y += this.lift;
+    for (const j of rig.pos) j.y += this.lift;
+  }
+
+  /** The moment of the save, from the motion itself. */
+  get savePhase(): SavePhase {
+    const d = this.dive;
+    if (this.phase === 'ready') return this.focus > 0.5 ? 'anticipation' : 'ready';
+    if (this.phase === 'recover' || this.phase === 'react') return 'recovery';
+    if (!d) return 'ready';
+    const t = this.diveTime;
+    if (t < d.push * 0.45) return 'weightTransfer';
+    if (t < d.push) return 'pushOff';
+    if (t < d.reach - 0.06) return 'extension';
+    if (t < Math.min(d.land, d.reach + 0.1)) return 'interception';
+    if (t < d.land + 0.1) return 'landing';
+    return t < d.land + d.vx / SLIDE ? 'sliding' : 'grounded';
   }
 
   private settleFeet(): void {
@@ -341,7 +383,7 @@ export class KeeperMotion {
     const y = Math.max(LIE, d.y0 + d.vy * tf - 0.5 * g * tf * tf);
     if (t > d.land) {
       // Sliding on wet grass: constant friction deceleration.
-      const mu = 11;
+      const mu = SLIDE;
       const slide = Math.min(t - d.land, d.vx / mu);
       s += d.vx * slide - 0.5 * mu * slide * slide;
     }
@@ -424,11 +466,25 @@ export class KeeperMotion {
     if (!d.standing && t > d.reach) {
       const now = this.pathAt(d, t, _v).x;
       const then = this.pathAt(d, d.reach, _w).x;
-      a.world.x += (now - then) * landed;
+      // The ball has gone by: hands ride with the body instead of hanging in the air where it was.
+      a.world.x += (now - then) * Math.max(landed, ramp(d.reach + 0.03, d.reach + 0.14, t));
       a.world.y = lerp(a.world.y, isLead ? 0.09 : 0.24, ramp(Math.max(d.reach, d.land - 0.08), Math.max(d.reach, d.land) + 0.14, t));
+    }
+    let spare = 1;
+    if (d.style === 'oneHand') {
+      // At full stretch one hand goes: the upper one for a high ball, the lower one for a low ball.
+      const chosen = isLead === T.y < 1.05;
+      if (chosen) a.world.lerp(_w.set(T.x, T.y, T.z), ramp(d.push * 0.6, d.reach, t) * (1 - landed));
+      else {
+        // The other arm folds in front of the chest and cushions the fall.
+        const k = ramp(d.push * 0.4, d.reach, t);
+        a.pos.lerp(_w.set(0.3, isLead ? -0.35 : -0.15, 0.55), k);
+        spare = 1 - k * (1 - 0.6 * landed);
+      }
     }
     a.world.y = Math.max(a.world.y, 0.09);
     a.worldW = isLead || d.standing ? ramp(d.push * 0.25, Math.max(d.push * 0.9, d.reach * 0.85), t) : ramp(d.push * 0.4, d.reach * 0.95, t);
+    a.worldW *= spare;
     a.palm.set(-d.dir * 0.15, d.standing && T.y < 0.8 ? 0.35 : 0, 1);
     a.palmW = 0.95;
   }
@@ -461,6 +517,17 @@ export class KeeperMotion {
       placeFoot(rig, f, s, this.feet[s].x + step + m * 0.06 * low * k, air + (m === d.dir ? bump(0, 0.18, t) * 0.04 : 0), this.z + 0.02, m * lerp(0.3, 0.55, low), lerp(0.12, 0.55, Math.min(1, air * 4)) + 0.25 * low * k);
       f.pin = air > 0 ? 0 : 1;
       f.kneeOut = 0.25 + 0.3 * low * k;
+      if (d.style === 'foot' && m === d.dir) {
+        // The near leg shoots out along the turf, toes up, while the other one carries the body.
+        const out = ramp(0.03, d.push, t) * (1 - ramp(d.reach + 0.3, d.reach + 0.75, t));
+        placeFoot(rig, FOOT_SAVE.foot[s], s, T.x + d.dir * 0.05, 0.02, d.target.z - 0.02, d.dir * 0.95, -0.4);
+        f.pos.lerp(FOOT_SAVE.foot[s].pos, out);
+        f.q.slerp(FOOT_SAVE.foot[s].q, out);
+        f.toeBend *= 1 - out;
+        f.pin = out > 0.02 ? 0 : 1;
+        p.pelvis.y -= 0.12 * out;
+        p.pelvis.x -= d.dir * 0.05 * out;
+      }
       this.reachArm(p, s, d, t, m === d.dir);
       p.arm[s].worldW *= 1 - back * (this.holding ? 0 : 1);
     }
@@ -573,6 +640,8 @@ export class KeeperMotion {
       a.spread = lerp(a.spread, 0.3, w);
     }
     p.spine.x += 0.25 * w;
+    p.grip.w = w;
+    this.ballInHands(p.grip.centre);
   }
 
   /** Where a held ball sits: between the palms. */
@@ -591,5 +660,6 @@ export class KeeperMotion {
   }
 }
 const _w = new Vector3();
+const FOOT_SAVE = new BodyPose();
 const _q2 = new Quaternion();
 const FREE_FOOT = new Quaternion().setFromAxisAngle(X, 0.7);

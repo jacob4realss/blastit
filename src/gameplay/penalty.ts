@@ -6,6 +6,7 @@ import { BALL, GOAL, KEEPER, PACING, PHYSICS, SHOT, type KeeperTuning, type Shot
 import { KeeperBody } from '../goalkeeper/keeperBody';
 import { BallTracker, observe, type KeeperView } from '../goalkeeper/perception';
 import type { Contact, PhysicsWorld } from '../physics/world';
+import { groundHeight } from '../physics/ground';
 import { clamp } from '../utils/math';
 import { Emitter } from '../utils/emitter';
 import type { Rng } from '../utils/rng';
@@ -48,6 +49,23 @@ export const TRANSITIONS: Record<PenaltyState, PenaltyState[]> = {
   PLAYER_REACTION: [],
 };
 
+/** How the goalkeeper got to it, read from which part of the body the ball actually hit. */
+export type SaveKind = 'catch' | 'chestCatch' | 'parry' | 'oneHanded' | 'fingertip' | 'body' | 'foot' | 'reflex';
+export type SaveHeight = 'low' | 'high' | null;
+
+/** A body meeting the turf. Only for sound and pictures: nothing in the simulation listens. */
+export interface GroundContact {
+  kind: 'step' | 'plant' | 'boot' | 'push' | 'land' | 'slide';
+  x: number;
+  z: number;
+  /** Direction and speed of the body part, m/s. */
+  vx: number;
+  vz: number;
+  /** 0..1. */
+  strength: number;
+  yaw: number;
+}
+
 export interface PenaltyResult {
   outcome: KickOutcome;
   shot: Shot;
@@ -57,6 +75,7 @@ export interface PenaltyResult {
   composure: Capture | null;
   power: number;
   caught: boolean;
+  save: { kind: SaveKind; height: SaveHeight } | null;
   /** Where the ball was when it was decided. */
   end: Vector3;
   /** Peak speed off the boot, km/h. */
@@ -67,6 +86,7 @@ export interface PenaltyEvents {
   state: PenaltyState;
   whistle: undefined;
   footstep: { x: number; z: number; strength: number };
+  ground: GroundContact;
   timing: { grade: TimingGrade | 'late'; error: number };
   composure: Capture;
   strike: Shot;
@@ -125,6 +145,11 @@ export class Penalty {
   private charged = false;
   private hesitation = 0;
   private readonly feetDown = { L: true, R: true };
+  private readonly keeperFeet = { L: true, R: true };
+  private save: { kind: SaveKind; height: SaveHeight } | null = null;
+  private readonly toe = { now: new Vector3(), was: new Vector3(), best: Infinity, x: 0, z: 0, vx: 0, vz: 0, done: false };
+  private diveT = 0;
+  private slideT = 0;
   private away = 0;
 
   constructor(readonly setup: PenaltySetup) {
@@ -291,8 +316,64 @@ export class Penalty {
     for (const s of ['L', 'R'] as const) {
       const f = this.shooter.pose.foot[s];
       const down = f.pin > 0.5;
-      if (down && !this.feetDown[s]) this.events.emit('footstep', { x: f.pos.x, z: f.pos.z, strength: this.shooter.phase === 'runup' ? 1 : 0.35 });
+      if (down && !this.feetDown[s]) {
+        const running = this.shooter.phase === 'runup';
+        this.events.emit('footstep', { x: f.pos.x, z: f.pos.z, strength: running ? 1 : 0.35 });
+        const plant = running && this.shooter.planted && this.sinceStrike < 0;
+        const [x, , z] = this.shooter.toeOf(s, _v).toArray();
+        const yaw = Math.atan2(_w.set(0, 0, 1).applyQuaternion(this.shooter.rig.world[this.shooter.rig.b.hips]!).x, _w.z);
+        const v = running ? 3.5 : 0.8;
+        this.events.emit('ground', { kind: plant ? 'plant' : 'step', x, z, vx: Math.sin(yaw) * v, vz: Math.cos(yaw) * v, strength: plant ? 1 : running ? 0.5 : 0.15, yaw });
+      }
       this.feetDown[s] = down;
+    }
+    this.bootInTurf();
+  }
+
+  /** The kicking boot nearly always brushes the turf behind the ball: find its lowest point and how fast it went. */
+  private bootInTurf(): void {
+    const t = this.toe;
+    const { tau } = this.shooter;
+    if (t.done || this.shooter.phase !== 'runup' || tau < -0.08) return;
+    const foot = this.setup.taker.foot;
+    t.was.copy(t.now);
+    this.shooter.toeOf(foot, t.now);
+    const y = t.now.y - groundHeight(t.now.x, t.now.z);
+    if (t.was.lengthSq() > 0 && y < t.best) Object.assign(t, { best: y, x: t.now.x, z: t.now.z, vx: (t.now.x - t.was.x) / PHYSICS.dt, vz: (t.now.z - t.was.z) / PHYSICS.dt });
+    if (tau < 0.02) return;
+    t.done = true;
+    // Studs reach a couple of centimetres below the sole's skin of grass.
+    const depth = clamp((0.045 - t.best) / 0.035, 0, 1);
+    if (depth > 0) this.events.emit('ground', { kind: 'boot', x: t.x, z: t.z, vx: t.vx, vz: t.vz, strength: depth * clamp(Math.hypot(t.vx, t.vz) / 22, 0, 1), yaw: Math.atan2(t.vx, t.vz) });
+  }
+
+  private keeperOnTurf(dt: number): void {
+    const { keeper } = this;
+    const d = keeper.dive;
+    const { rig } = keeper;
+    for (const s of ['L', 'R'] as const) {
+      const f = keeper.ground.pose.foot[s];
+      const down = f.pin > 0.5;
+      if (down && !this.keeperFeet[s]) this.events.emit('ground', { kind: 'step', x: f.pos.x, z: f.pos.z + 0.1, vx: keeper.vx, vz: 0, strength: 0.25, yaw: 0 });
+      this.keeperFeet[s] = down;
+    }
+    if (!d) return;
+    const was = this.diveT;
+    const t = (this.diveT = keeper.diveTime);
+    const at = (kind: 'push' | 'land' | 'slide', i: number, vx: number, strength: number) => this.events.emit('ground', { kind, x: rig.pos[i]!.x, z: rig.pos[i]!.z, vx, vz: 0.3, strength, yaw: (d.dir * Math.PI) / 2 });
+    const lead = rig.b[d.dir > 0 ? 'L' : 'R'];
+    if (was < d.push * 0.9 && t >= d.push * 0.9) at('push', lead.toe, -d.dir * d.vx, clamp(0.35 + d.vx / 7 + d.vy / 8, 0, 1));
+    if (d.standing) return;
+    if (was < d.land && t >= d.land) {
+      at('land', rig.b.hips, d.dir * d.vx, clamp(0.45 + d.vx / 10, 0, 1));
+      at('land', lead.upperarm, d.dir * d.vx, clamp(0.3 + d.vx / 10, 0, 1));
+      this.slideT = 0;
+    }
+    if (keeper.savePhase === 'sliding' && (this.slideT += dt) > 0.035) {
+      this.slideT = 0;
+      const v = d.vx * clamp(1 - ((t - d.land) * 11) / d.vx, 0, 1);
+      at('slide', rig.b.hips, d.dir * v, v / 6);
+      at('slide', lead.shin, d.dir * v, v / 9);
     }
   }
 
@@ -320,6 +401,7 @@ export class Penalty {
       }
     }
     keeper.update(dt);
+    this.keeperOnTurf(dt);
   }
 
   private updateBall(dt: number): void {
@@ -341,11 +423,13 @@ export class Penalty {
       if (c.kind === 'post' || c.kind === 'crossbar') this.woodwork = true;
       if (c.kind === 'keeper') {
         this.touched = true;
+        this.save ??= this.describe(c);
         if (!this.caught && !this.result && this.canCatch(c) && rng.chance(this.catchChance(c, keeperTuning.catchSkill))) {
           this.caught = true;
           this.catchT = 0;
           this.catchFrom.copy(world.ballPos);
           keeper.holding = true;
+          this.save = { kind: c.part === 'chest' ? 'chestCatch' : 'catch', height: this.save?.height ?? null };
           world.placeBall(world.ballPos);
           this.events.emit('caught', undefined);
         }
@@ -370,8 +454,29 @@ export class Penalty {
     if (this.away > 0.9 || v.lengthSq() < 0.03 || this.sinceStrike > PACING.resolveTimeout) this.resolve(beaten);
   }
 
-  /** Only a ball meeting both gloves can stick. */
+  /** Name the save from the first contact: what it hit, how much it turned the ball, how long there was. */
+  private describe(c: Contact): { kind: SaveKind; height: SaveHeight } {
+    const part = c.part ?? '';
+    const d = this.keeper.dive;
+    const height: SaveHeight = d && !d.standing ? (c.position.y < 0.9 ? 'low' : 'high') : null;
+    if (/foot|shin|thigh/.test(part)) return { kind: 'foot', height };
+    const quick = this.sinceStrike < 0.5 && !!d?.standing;
+    if (/hand|forearm/.test(part)) {
+      const { rig } = this.keeper;
+      const both = (['L', 'R'] as const).every((s) => rig.pos[rig.b[s].hand]!.distanceTo(c.position) < 0.34);
+      const turned = c.strength / Math.max(1, c.incoming.length());
+      return { kind: !both && turned < 0.55 ? 'fingertip' : quick ? 'reflex' : both ? 'parry' : 'oneHanded', height };
+    }
+    return { kind: quick ? 'reflex' : 'body', height };
+  }
+
+  /** Only a ball meeting both gloves can stick, or one smothered against the chest. */
   private canCatch(c: Contact): boolean {
+    if (c.part === 'chest') {
+      // Straight at the body: the arms only have to close over it.
+      const { rig, dive } = this.keeper;
+      return (!dive || dive.standing) && (['L', 'R'] as const).every((s) => rig.pos[rig.b[s].hand]!.distanceTo(c.position) < 0.42);
+    }
     if (!c.part?.startsWith('hand')) return false;
     const { rig } = this.keeper;
     return (['L', 'R'] as const).every((s) => _v.copy(rig.handDir[s]).multiplyScalar(0.09).applyQuaternion(rig.world[rig.b[s].hand]!).add(rig.pos[rig.b[s].hand]!).distanceTo(c.position) < 0.25);
@@ -382,7 +487,7 @@ export class Penalty {
 
   private resolve(outcome: KickOutcome): void {
     const { world } = this.setup;
-    this.result = { outcome, shot: this.shot!, timing: this.timing, timingError: this.timingError, composure: this.ring?.captured ?? null, power: this.power, caught: this.caught, end: world.ballPos.clone(), kmh: this.shot!.velocity.length() * 3.6 };
+    this.result = { outcome, shot: this.shot!, timing: this.timing, timingError: this.timingError, composure: this.ring?.captured ?? null, power: this.power, caught: this.caught, save: outcome === 'saved' ? this.save : null, end: world.ballPos.clone(), kmh: this.shot!.velocity.length() * 3.6 };
     this.go('SAVE_OR_GOAL_RESOLUTION');
     this.events.emit('resolved', this.result);
   }

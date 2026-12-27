@@ -1,6 +1,7 @@
 import { Euler, Matrix4, Quaternion, Vector3 } from 'three';
 import { lat, SIDES, type Rig, type Side } from '../characters/rig';
 import { clamp, lerp } from '../utils/math';
+import { clampAngle, curlFinger, fabrik } from './ik';
 
 export class FootTarget {
   /** Ankle joint, world space. */
@@ -46,6 +47,8 @@ export class BodyPose {
   head = new Vector3();
   foot = { L: new FootTarget(), R: new FootTarget() };
   arm = { L: new ArmTarget(), R: new ArmTarget() };
+  /** A ball in the hands: fingers close onto its surface. */
+  grip = { centre: new Vector3(), radius: 0.11, w: 0 };
 
   copy(o: BodyPose): this {
     return this.blend(o, o, 0);
@@ -58,6 +61,8 @@ export class BodyPose {
     this.look.lerpVectors(a.look, b.look, t);
     this.lookW = lerp(a.lookW, b.lookW, t);
     this.head.lerpVectors(a.head, b.head, t);
+    this.grip.centre.copy(b.grip.w > 0 ? b.grip.centre : a.grip.centre);
+    this.grip.w = lerp(a.grip.w, b.grip.w, t);
     for (const s of SIDES) {
       const f = this.foot[s];
       const fa = a.foot[s];
@@ -101,6 +106,7 @@ const _m = new Matrix4();
 const _m2 = new Matrix4();
 const FWD = new Vector3(0, 0, 1);
 const UP = new Vector3(0, 1, 0);
+const SIDEWAYS = new Vector3(1, 0, 0);
 
 /** Rotation taking the orthonormalised frame (a0,p0) to (a1,p1). */
 export function frameRotation(a0: Vector3, p0: Vector3, a1: Vector3, p1: Vector3, out: Quaternion): Quaternion {
@@ -185,6 +191,7 @@ export function solveBody(rig: Rig, pose: BodyPose): void {
     rig.local[i]!.setFromEuler(_e.set(pose.spine.x * k, pose.spine.y * k, -pose.spine.z * k, 'YXZ'));
     rig.updateBone(i);
   }
+  for (const s of SIDES) stretchTorso(rig, pose, s);
   const chestQ = rig.world[b.chest]!;
 
   // Head: aim at the look target within human limits, neck sharing the turn.
@@ -214,6 +221,40 @@ export function solveBody(rig: Rig, pose: BodyPose): void {
   }
 }
 
+/** Most the torso will bend after a hand that cannot reach, radians per arm. */
+const TORSO_REACH = 0.24;
+const chain = [new Vector3(), new Vector3(), new Vector3(), new Vector3(), new Vector3(), new Vector3()];
+const links = [0, 0, 0, 0, 0];
+
+/** When a hand cannot get to its target, the spine and shoulder go after it: FABRIK over hips to wrist. */
+function stretchTorso(rig: Rig, pose: BodyPose, s: Side): void {
+  const a = pose.arm[s];
+  if (a.worldW < 0.5) return;
+  const q = rig.b[s];
+  const joints = [rig.b.hips, rig.b.spine1, rig.b.chest, q.upperarm, q.forearm, q.hand];
+  for (const i of [q.clavicle, q.upperarm, q.forearm, q.hand]) rig.updateBone(i);
+  const shoulder = rig.pos[q.upperarm]!;
+  const L = rig.len.upperarm + rig.len.forearm;
+  const missing = shoulder.distanceTo(a.world) - L * REACH - 0.05;
+  if (missing <= 0) return;
+  joints.forEach((j, i) => chain[i]!.copy(rig.pos[j]!));
+  // Start from an arm already pointing at the target, so the solver only has to spend the spine.
+  _t.subVectors(a.world, shoulder).normalize();
+  chain[4]!.copy(shoulder).addScaledVector(_t, rig.len.upperarm);
+  chain[5]!.copy(chain[4]!).addScaledVector(_t, rig.len.forearm);
+  for (let i = 0; i < 5; i++) links[i] = chain[i]!.distanceTo(chain[i + 1]!);
+  fabrik(chain, links, a.world, [0, 0.3, 0.35, 1.6, 3, 2.6]);
+  _a.subVectors(shoulder, chain[0]!).normalize();
+  _b.subVectors(chain[3]!, chain[0]!).normalize();
+  const bend = clampAngle(_q.setFromUnitVectors(_a, _b), TORSO_REACH * clamp((a.worldW - 0.5) * 2, 0, 1)).clone();
+  const bones = [rig.b.spine, rig.b.spine1, rig.b.chest];
+  const target = bones.map((i) => rig.world[i]!.clone());
+  bones.forEach((i, k) => rig.setWorld(i, target[k]!.premultiply(_q2.identity().slerp(bend, [0.35, 0.7, 1][k]!))));
+}
+
+/** Ankle range, radians: toes toward the shin and away from it. */
+const ANKLE = { up: 0.7, down: 1.1 };
+
 function solveLeg(rig: Rig, pose: BodyPose, s: Side): void {
   const q = rig.b[s];
   const f = pose.foot[s];
@@ -226,12 +267,23 @@ function solveLeg(rig: Rig, pose: BodyPose, s: Side): void {
   _t.set(lat(s), 0, 0).applyQuaternion(pose.pelvisQ);
   pole.addScaledVector(_t, 0.06 + f.kneeOut);
   twoBone(rig, q.thigh, q.shin, q.foot, f.pos, pole, FWD);
+  if (f.pin < 0.5) {
+    // A foot in the air obeys the ankle; one on the ground obeys the ground.
+    _q.copy(rig.world[q.shin]!).invert().multiply(f.q);
+    _t.copy(FWD).applyQuaternion(_q);
+    const point = Math.atan2(-_t.y, _t.z);
+    const over = point - clamp(point, -ANKLE.up, ANKLE.down);
+    if (over !== 0) f.q.copy(rig.world[q.shin]!).multiply(_q.premultiply(_qa.setFromAxisAngle(SIDEWAYS, -over)));
+  }
   rig.setWorld(q.foot, f.q);
   rig.local[q.toe]!.setFromEuler(_e.set(clamp(f.toeBend, -0.95, 0.3), 0, 0));
   rig.updateBone(q.toe);
 }
 
 const HEAD_CLEARANCE = 0.25;
+const FOREARM_ROLL = 1.8;
+const _t2 = new Vector3();
+const _qa2 = new Quaternion();
 
 function solveArm(rig: Rig, pose: BodyPose, s: Side, chestQ: Quaternion): void {
   const q = rig.b[s];
@@ -271,8 +323,19 @@ function solveArm(rig: Rig, pose: BodyPose, s: Side, chestQ: Quaternion): void {
   const local = _qa.copy(fore).invert().multiply(handQ);
   // Share the roll between forearm and wrist so the skin does not wring at the joint.
   const axis = _t.copy(rig.offset[q.hand]!).normalize();
-  const proj = axis.x * local.x + axis.y * local.y + axis.z * local.z;
-  rig.local[q.twist]!.set(axis.x * proj, axis.y * proj, axis.z * proj, local.w).normalize().slerp(_q.identity(), 0.4);
+  let proj = axis.x * local.x + axis.y * local.y + axis.z * local.z;
+  let real = local.w;
+  if (real < 0) (proj = -proj), (real = -real);
+  // A forearm turns about a hundred degrees either way and no further.
+  const roll = 2 * Math.atan2(proj, real);
+  const excess = roll - clamp(roll, -FOREARM_ROLL, FOREARM_ROLL);
+  if (excess !== 0) {
+    _t2.copy(axis).applyQuaternion(fore);
+    handQ.premultiply(_qa2.setFromAxisAngle(_t2, -excess));
+    proj = Math.sin((roll - excess) / 2);
+    real = Math.cos((roll - excess) / 2);
+  }
+  rig.local[q.twist]!.set(axis.x * proj, axis.y * proj, axis.z * proj, real).normalize().slerp(_q.identity(), 0.4);
   rig.updateBone(q.twist);
   rig.setWorld(q.hand, handQ);
   const curlAxis = _c.crossVectors(rig.handDir[s], rig.palm[s]).normalize().clone();
@@ -289,6 +352,8 @@ function solveArm(rig: Rig, pose: BodyPose, s: Side, chestQ: Quaternion): void {
       rig.updateBone(bone);
     });
   });
+  const { grip } = pose;
+  if (grip.w > 0.01 && rig.pos[q.hand]!.distanceTo(grip.centre) < grip.radius + 0.16) for (let fi = 1; fi < 5; fi++) curlFinger(rig, s, fi, grip.centre, grip.radius + 0.009, grip.w);
 }
 
 function spreadSign(rig: Rig, s: Side): number {

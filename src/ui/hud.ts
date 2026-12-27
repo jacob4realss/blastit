@@ -128,6 +128,7 @@ export class Hud {
     const bits = [`${Math.round(r.kmh)} km/h`, SHOT_LABEL[r.shot.type]];
     if (r.timing !== 'none') bits.push(TIMING_TEXT[r.timing]);
     if (r.composure) bits.push(COMPOSURE_TEXT[r.composure.grade]);
+    if (r.save) bits.push(saveText(r.save));
     this.announce(r.outcome === 'saved' && r.caught ? 'Caught' : HEADLINE[r.outcome], bits.join('  /  '), r.outcome === 'goal' ? 'good' : 'bad', `r${performance.now()}`);
   }
 
@@ -216,3 +217,6 @@ function project(x: number, y: number, cam: PerspectiveCamera, w: number, h: num
   out.y = (-_p.y * 0.5 + 0.5) * h;
   return out;
 }
+
+const SAVE_TEXT: Record<NonNullable<PenaltyResult['save']>['kind'], string> = { catch: 'Two-handed catch', chestCatch: 'Chest catch', parry: 'Two-handed save', oneHanded: 'One-handed save', fingertip: 'Fingertip save', body: 'Body save', foot: 'Foot save', reflex: 'Reflex save' };
+const saveText = (s: NonNullable<PenaltyResult['save']>) => SAVE_TEXT[s.kind] + (s.height ? `, ${s.height} dive` : '');

@@ -176,7 +176,7 @@ export class Game {
       this.audio.kick(at, Math.min(1, s.speed / 34));
       this.devices.rumble(0, 0.4 + p.power * 0.6, 0.4, 110);
     });
-    p.events.on('dive', () => window.setTimeout(() => this.match === m && this.audio.bodyFall(p.keeper.rig.root), 720));
+    p.events.on('ground', (c) => c.kind === 'land' && this.audio.bodyFall(p.keeper.rig.root));
     p.events.on('contact', (c) => {
       if (c.kind === 'net') this.audio.net(c.position, c.strength);
       else if (c.kind === 'ground') this.audio.bounce(c.position, c.strength);

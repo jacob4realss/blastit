@@ -58,7 +58,7 @@ export const classifyShot = (i: Pick<ShotIntent, 'aim' | 'power' | 'finesse' | '
   return 'instep';
 };
 
-export const strikeFor = (t: ShotType): StrikeKind => (t === 'panenka' ? 'chip' : t === 'finesse' || t === 'placement' ? 'inside' : 'laces');
+export const strikeFor = (t: ShotType): StrikeKind => (({ panenka: 'chip', finesse: 'curl', placement: 'inside', lowDriven: 'driven', instep: 'laces', power: 'laces' }) as const)[t];
 
 /** Seconds from the ideal moment to a quality grade. `null` means the press came after contact and changes nothing. */
 export const gradeTiming = (tauAtPress: number): TimingGrade | null => {

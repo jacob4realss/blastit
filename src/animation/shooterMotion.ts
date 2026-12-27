@@ -5,11 +5,12 @@ import type { RunUpStyleId } from '../gameplay/teams';
 import { clamp, damp, lerp, ramp, smooth } from '../utils/math';
 import { PoseBlender } from './blender';
 import { BodyPose, placeFoot, solveBody } from './bodyPose';
+import { Grounding } from './grounding';
 import { StepPlan, walkPlan, type Step } from './footsteps';
 import { Track } from './spline';
 
 /** Which surface of the boot meets the ball. */
-export type StrikeKind = 'laces' | 'inside' | 'chip';
+export type StrikeKind = 'laces' | 'driven' | 'inside' | 'curl' | 'chip';
 export type ShooterPhase = 'carry' | 'retreat' | 'ready' | 'runup' | 'recover' | 'react';
 export type Reaction = 'fists' | 'wings' | 'quiet' | 'relief' | 'handsOnHead' | 'lookDown' | 'kneel' | 'frustrated';
 
@@ -30,6 +31,36 @@ const STYLES: Record<RunUpStyleId, RunUpStyle> = {
   strider: { angle: 0.46, distance: 4.9, steps: 6, cadence: [0.38, 0.27], rhythm: [1], run: 1 },
   stutter: { angle: 0.4, distance: 3.6, steps: 8, cadence: [0.36, 0.27], rhythm: [1, 0.8, 1.25, 0.75, 1.3, 1, 1, 1], run: 0.7 },
   minimal: { angle: 0.3, distance: 2.3, steps: 3, cadence: [0.42, 0.3], rhythm: [1], run: 0.8 },
+};
+
+/** What sets one kind of strike apart from another, over the shared timing of the kicking action. */
+interface StrikeShape {
+  /** Effort of hips, trunk and arms at power 0 and 1. */
+  effort: [number, number];
+  /** Extra trunk lean over the ball (+) or away from it (-) through contact, radians. */
+  over: number;
+  /** Size and height of the follow-through. */
+  through: number;
+  rise: number;
+  /** How far the leg finishes across the body, metres. */
+  across: number;
+  /** Outward turn of the knee through contact. */
+  knee: number;
+  /** Extra bend of the standing leg, metres. */
+  sit: number;
+  /** Plant foot position beside the ball: sideways gap and distance past it. */
+  plant: [number, number];
+}
+const SHAPES: Record<StrikeKind, StrikeShape> = {
+  laces: { effort: [0.55, 1], over: 0, through: 1, rise: 1, across: 0.18, knee: 0.1, sit: 0, plant: [0.27, 0.05] },
+  // Knee and chest over the ball, plant foot well up, leg stays long and low afterwards.
+  driven: { effort: [0.6, 1], over: 0.15, through: 1.12, rise: 0.42, across: 0.1, knee: 0.04, sit: 0.02, plant: [0.25, 0.1] },
+  // Open hip, short pendulum swing, firm ankle, square finish.
+  inside: { effort: [0.5, 0.6], over: 0.02, through: 0.72, rise: 0.5, across: 0.02, knee: 0.5, sit: 0.01, plant: [0.3, 0.02] },
+  // The same surface, but the leg wraps round the ball and the body falls away from it.
+  curl: { effort: [0.6, 0.85], over: -0.06, through: 0.9, rise: 0.8, across: 0.44, knee: 0.42, sit: 0.015, plant: [0.33, -0.02] },
+  // A stab under the ball that stops almost at once.
+  chip: { effort: [0.35, 0.35], over: -0.12, through: 0.42, rise: 0.55, across: 0, knee: 0.1, sit: 0.025, plant: [0.27, 0] },
 };
 
 const PLANT_LEAD = 0.11;
@@ -83,6 +114,7 @@ export class ShooterMotion {
   private az = 0;
   private reaction: Reaction = 'quiet';
   private readonly blend = new PoseBlender();
+  readonly ground: Grounding;
   private readonly mark = { x: 0, z: 0, yaw: Math.PI };
   private power = 0.5;
   private strike: StrikeKind = 'laces';
@@ -96,6 +128,7 @@ export class ShooterMotion {
     this.kick = foot;
     this.k = foot === 'R' ? 1 : -1;
     this.style = STYLES[style];
+    this.ground = new Grounding(rig);
     this.setMark(0);
   }
 
@@ -109,6 +142,7 @@ export class ShooterMotion {
   }
 
   startAtMark(): void {
+    this.ground.reset();
     this.phase = 'ready';
     this.t = 0;
     this.standAt(this.mark.x, this.mark.z, this.mark.yaw);
@@ -120,6 +154,7 @@ export class ShooterMotion {
 
   /** Begin with the ball in hand behind the spot. */
   startPlacement(): void {
+    this.ground.reset();
     this.phase = 'carry';
     this.t = 0;
     this.standAt(this.ball.x, this.ball.z + 0.42, Math.PI);
@@ -159,8 +194,9 @@ export class ShooterMotion {
     const total = weights.reduce((a, b) => a + b, 0);
     const right = { x: Math.cos(this.az), z: Math.sin(this.az) };
     const fwd = { x: Math.sin(this.az), z: -Math.cos(this.az) };
-    const plantX = ball.x - right.x * k * 0.27 + fwd.x * 0.05;
-    const plantZ = ball.z - right.z * k * 0.27 + fwd.z * 0.05;
+    const [gap, past] = SHAPES[this.strike].plant;
+    const plantX = ball.x - right.x * k * gap + fwd.x * past;
+    const plantZ = ball.z - right.z * k * gap + fwd.z * past;
     const lx = Math.cos(mark.yaw);
     const lz = -Math.sin(mark.yaw);
     const w = 0.09;
@@ -268,7 +304,7 @@ export class ShooterMotion {
   }
 
   private finish(dt: number): void {
-    solveBody(this.rig, this.blend.update(dt, this.pose));
+    solveBody(this.rig, this.ground.apply(this.blend.update(dt, this.pose), dt));
     if (this.ballHeld.active) this.updateHeldBall();
   }
 
@@ -276,6 +312,7 @@ export class ShooterMotion {
     const { rig } = this;
     p.look.copy(this.lookAt);
     p.lookW = 0;
+    p.grip.w = 0;
     switch (this.phase) {
       case 'carry':
         this.composePlacement(p);
@@ -287,7 +324,7 @@ export class ShooterMotion {
       case 'ready':
         this.plan.evaluate(rig, 100, p);
         this.idle(p, 1);
-        p.lookW = 1;
+        this.settle(p);
         break;
       case 'runup':
       case 'recover': {
@@ -311,6 +348,21 @@ export class ShooterMotion {
   private lookDownThenUp(p: BodyPose, up: number): void {
     p.look.copy(this.ball).lerp(this.lookAt, up);
     p.lookW = 0.9;
+  }
+
+  /** Before the kick: eyes go from the goal down to the ball and back, shoulders are loosened, knees give. */
+  private settle(p: BodyPose): void {
+    const c = this.clock % 7.3;
+    const down = ramp(2.4, 2.8, c) * (1 - ramp(4.1, 4.6, c));
+    const roll = Math.sin(clamp((c - 5.2) / 1.1, 0, 1) * Math.PI) * (1 - 0.5 * this.tension);
+    p.look.copy(this.lookAt).lerp(this.ball, down * 0.96);
+    p.lookW = 1;
+    p.spine.x += 0.05 * down - 0.04 * roll;
+    p.pelvis.y -= 0.018 * down + 0.008 * roll;
+    for (const s of ['L', 'R'] as const) {
+      p.arm[s].shrug += 0.17 * roll;
+      p.arm[s].pos.z -= 0.05 * roll;
+    }
   }
 
   /** Breathing, weight shift and relaxed hands on top of a standing pose. */
@@ -372,6 +424,15 @@ export class ShooterMotion {
       a.curl = lerp(0.28, 0.4, release);
       a.spread = 0.6 * (1 - release);
     }
+    p.grip.centre.copy(this.ballHeld.pos);
+    p.grip.radius = BALL.radius;
+    p.grip.w = 1 - release;
+  }
+
+  /** Lowest point of the kicking boot's toe, for turf contact. */
+  toeOf(side: Side, out: Vector3): Vector3 {
+    const { rig } = this;
+    return out.copy(rig.offset[rig.b[side].toe]!).multiplyScalar(0.6).setY(-rig.toeHeight).applyQuaternion(rig.world[rig.b[side].toe]!).add(rig.pos[rig.b[side].toe]!);
   }
 
   private updateHeldBall(): void {
@@ -390,16 +451,17 @@ export class ShooterMotion {
     if (tau < -0.75 || tau > 1.4) return;
     const { rig, kick, k, power } = this;
     const P = other(kick);
-    const hard = this.strike === 'laces' ? lerp(0.55, 1, power) : this.strike === 'inside' ? 0.55 : 0.35;
-    const back = this.strike === 'chip' ? 0.12 : 0;
+    const shape = SHAPES[this.strike];
+    const hard = lerp(shape.effort[0], shape.effort[1], power);
+    const over = shape.over * ramp(-0.2, 0, tau) * (1 - ramp(0.2, 0.6, tau));
     // tau, lean back(-)/over(+), tilt to plant side, hip turn (- open), sink, spine twist, spine curl
     const body = BODY.sample(tau);
     p.pelvisQ.setFromAxisAngle(Y, this.facing(tau));
     p.pelvisQ.multiply(_q.setFromAxisAngle(Y, body[2]! * k * lerp(0.7, 1.05, hard)));
     p.pelvisQ.multiply(_q.setFromAxisAngle(Z, -body[1]! * k * lerp(0.7, 1.1, hard)));
-    p.pelvisQ.multiply(_q.setFromAxisAngle(X, body[0]! * lerp(0.7, 1.1, hard) - back * ramp(-0.2, 0, tau) * (1 - ramp(0.2, 0.6, tau))));
-    p.pelvis.y += body[3]! * lerp(0.8, 1.1, hard);
-    p.spine.set(p.spine.x * (1 - ramp(-0.4, -0.2, tau)) + body[5]!, p.spine.y * (1 - ramp(-0.5, -0.25, tau)) + body[4]! * k * hard, body[1]! * k * -0.35);
+    p.pelvisQ.multiply(_q.setFromAxisAngle(X, body[0]! * lerp(0.7, 1.1, hard) + over * 0.6));
+    p.pelvis.y += body[3]! * lerp(0.8, 1.1, hard) - shape.sit * ramp(-0.25, -0.05, tau) * (1 - ramp(0.15, 0.5, tau));
+    p.spine.set(p.spine.x * (1 - ramp(-0.4, -0.2, tau)) + body[5]! + over, p.spine.y * (1 - ramp(-0.5, -0.25, tau)) + body[4]! * k * hard, body[1]! * k * -0.35);
 
     const w = ramp(-0.55, -0.25, tau) * (1 - ramp(0.55, 1.1, tau));
     const plantArm = PLANT_ARM.sample(tau);
@@ -430,7 +492,10 @@ export class ShooterMotion {
     const rx = -fz * k; // toward the kicking side
     const rz = fx * k;
     const swing = lerp(0.72, 1.12, hard);
-    const high = lerp(0.45, 1.05, hard) * (this.strike === 'chip' ? 0.55 : 1);
+    const high = lerp(0.45, 1.05, hard);
+    const far = shape.through;
+    const rise = high * shape.rise;
+    const x = shape.across;
     const at = (t: number, fw: number, up: number, side: number) => [t, hit.pos.x + fx * fw * swing + rx * side, hit.pos.y + up, hit.pos.z + fz * fw * swing + rz * side];
     const path = new Track([
       [off.up, start.pos.x, start.pos.y, start.pos.z],
@@ -438,10 +503,10 @@ export class ShooterMotion {
       at(-0.085, -0.6, 0.27 * high + 0.02, 0.12),
       at(-0.035, -0.29, 0.07, 0.06),
       [0, hit.pos.x, hit.pos.y, hit.pos.z],
-      at(0.035, 0.28, 0.05, -0.02),
-      at(0.1, 0.78, 0.36 * high, -0.08),
-      at(0.19, 1.0, 0.72 * high, -0.18),
-      at(0.34, 0.86, 0.45 * high, -0.16),
+      at(0.035, 0.28 * lerp(0.7, 1, Math.min(1, far)), 0.05, -0.02 - x * 0.08),
+      at(0.1, 0.78 * far, 0.36 * rise, -x * 0.45),
+      at(0.19, 1.0 * far, 0.72 * rise, -x),
+      at(0.34, 0.86 * far, 0.45 * rise, -x * 0.9),
       [LANDING, end.pos.x, end.pos.y, end.pos.z],
     ]).sample(tau);
     f.pos.set(path[0]!, path[1]!, path[2]!);
@@ -449,9 +514,9 @@ export class ShooterMotion {
     const cocked = _q.setFromEuler(_e.set(1.35, yaw - k * 0.15, 0, 'YXZ')).clone();
     if (tau < -0.05) f.q.copy(start.q).slerp(cocked, ramp(off.up, -0.16, tau)).slerp(hit.q, ramp(-0.12, -0.05, tau));
     else if (tau < 0.06) f.q.copy(hit.q);
-    else f.q.copy(hit.q).slerp(_q.setFromEuler(_e.set(-0.25 - 0.35 * high, yaw + k * 0.1, 0, 'YXZ')), ramp(0.06, 0.22, tau)).slerp(end.q, ramp(0.3, LANDING, tau));
+    else f.q.copy(hit.q).slerp(_q.setFromEuler(_e.set(-0.25 - 0.35 * rise, yaw + k * 0.1, 0, 'YXZ')), ramp(0.06, 0.22, tau)).slerp(end.q, ramp(0.3, LANDING, tau));
     f.toeBend = 0;
-    f.kneeOut = this.strike === 'inside' ? 0.5 * ramp(-0.2, 0, tau) * (1 - ramp(0.1, 0.35, tau)) : 0.1;
+    f.kneeOut = lerp(0.1, shape.knee, ramp(-0.2, 0, tau) * (1 - ramp(0.1, 0.35, tau)));
     // Never let the boot clip through the turf.
     _v.copy(rig.offset[rig.b[kick].toe]!).multiplyScalar(1.5).applyQuaternion(f.q);
     f.pos.y = Math.max(f.pos.y, 0.012 - _v.y);
@@ -469,11 +534,12 @@ export class ShooterMotion {
     const q = new Quaternion();
     const local = new Vector3();
     let height = BALL.radius * 0.95;
-    if (strike === 'laces') {
-      q.setFromEuler(_e.set(0.62, yaw - k * 0.22, -k * 0.12, 'YXZ'));
+    if (strike === 'laces' || strike === 'driven') {
+      // Driven: ankle stretched further, boot straighter through the ball.
+      q.setFromEuler(strike === 'driven' ? _e.set(0.7, yaw - k * 0.14, -k * 0.08, 'YXZ') : _e.set(0.62, yaw - k * 0.22, -k * 0.12, 'YXZ'));
       local.set(toe.x * 0.5, toe.y * 0.35 + 0.012, toe.z * 0.62);
-    } else if (strike === 'inside') {
-      q.setFromEuler(_e.set(0.02, yaw - k * 1.12, 0, 'YXZ'));
+    } else if (strike === 'inside' || strike === 'curl') {
+      q.setFromEuler(strike === 'curl' ? _e.set(0.16, yaw - k * 0.86, -k * 0.1, 'YXZ') : _e.set(0.02, yaw - k * 1.12, 0, 'YXZ'));
       local.set(k * 0.045, toe.y * 0.45, toe.z * 0.45);
     } else {
       q.setFromEuler(_e.set(0.2, yaw, 0, 'YXZ'));
