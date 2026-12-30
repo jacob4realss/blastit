@@ -28,11 +28,12 @@ export function bodyShape(body: Body): Promise<BodyShape> {
   return s;
 }
 async function loadShape(body: Body): Promise<BodyShape> {
-  const buf = await (await fetch(assetUrl(`${body}_lod.bin`))).arrayBuffer();
-  const n = new DataView(buf).getUint32(0, true);
+  const buf = await (await fetch(assetUrl(`${body}_lod.glb`))).arrayBuffer();
+  // A GLB: 12 bytes of header, the JSON chunk, then the binary one.
+  const n = new DataView(buf).getUint32(12, true);
   type Run = [at: number, length: number];
-  const head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n))) as { extras: { jerseyBox: [number, number, number] }; levels: Record<'position' | 'normal' | 'uv' | 'joints' | 'weights' | 'index', Run>[] };
-  const at = 4 + n;
+  const { extras: head } = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 20, n))) as { extras: { extras: { jerseyBox: [number, number, number] }; levels: Record<'position' | 'normal' | 'uv' | 'joints' | 'weights' | 'index', Run>[] } };
+  const at = 28 + n;
   let top = 0;
   const levels = head.levels.map((l) => {
     const g = new BufferGeometry();

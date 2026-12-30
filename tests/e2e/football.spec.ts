@@ -146,7 +146,7 @@ test('two people: controller and keyboard at once, and a lost controller stops t
   expect(r.title).toBe('Paused');
 });
 
-test('training: free kicks and corners are playable', async ({ page }) => {
+test('training: a free kick is taken and set up again', async ({ page }) => {
   await open(page, 'football=freeKicks&seed=2');
   const r = await page.evaluate(async () => {
     const w = window as any;

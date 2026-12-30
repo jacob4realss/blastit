@@ -1,5 +1,6 @@
 // Match-distance versions of the four bodies: every part merged into one mesh with one texture sheet, in two
-// levels of detail. Input: public/assets/characters/*.glb. Output: *_lod.bin next to them.
+// levels of detail. Input: public/assets/characters/*.glb. Output: *_lod.glb next to them:
+// a GLB container (so any host serves it) whose own run table is in the JSON's extras; src/characters/figure.ts reads it.
 // Run: node tools/assets/build_lods.mjs
 import { readFileSync, writeFileSync } from 'node:fs';
 import { MeshoptSimplifier as S } from 'meshoptimizer';
@@ -90,9 +91,11 @@ for (const body of ['striker_a', 'striker_b', 'keeper_a', 'keeper_b']) {
   // Bind transforms, so the skeleton is known without the full model.
   const ib = read(j.skins[0].inverseBindMatrices);
   head.inverse = add(ib);
-  const text = Buffer.from(JSON.stringify(head));
+  const data = Buffer.concat(parts);
+  const text = Buffer.from(JSON.stringify({ asset: { version: '2.0' }, buffers: [{ byteLength: data.length }], extras: head }));
   const pad = Buffer.alloc((4 - (text.length % 4)) % 4, 32);
-  const len = Buffer.alloc(4);
-  len.writeUInt32LE(text.length + pad.length);
-  writeFileSync(`${DIR}${body}_lod.bin`, Buffer.concat([len, text, pad, ...parts]));
+  const json = text.length + pad.length;
+  const u32 = (...v) => Buffer.from(new Uint32Array(v).buffer);
+  // "glTF", version, total; length, "JSON"; length, "BIN\0".
+  writeFileSync(`${DIR}${body}_lod.glb`, Buffer.concat([u32(0x46546c67, 2, 28 + json + data.length, json, 0x4e4f534a), text, pad, u32(data.length, 0x004e4942), data]));
 }
