@@ -28,7 +28,7 @@
 
 ## Whole matches, computer against computer
 
-37 matches, all finished without errors, longest dead spell 5.5 s. Per match, both teams together:
+37 matches, all played to the end. Longest spell with a still ball in the 12 professional ones: 5.5 s. Per match, both teams together:
 
 | Level | Matches | Goals | Shots | On target | Passes completed | Tackles | Fouls |
 |---|---|---|---|---|---|---|---|
