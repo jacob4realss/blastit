@@ -30,7 +30,7 @@ test('a phone can aim, charge, kick and dive', async ({ page }) => {
   const cdp = await page.context().newCDPSession(page);
   const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', pts: [number, number][]) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
 
-  expect(await page.evaluate(() => (window as any).game.settings.quality)).toBe('low');
+  expect(await page.evaluate(() => (window as any).game.quality)).toBe('low');
   await run(1);
   await page.getByRole('button', { name: 'Choose' }).tap();
   await run(1);
@@ -168,5 +168,6 @@ test('a finger that slides changes the kick, and the buttons can be moved', asyn
   const [nx, ny] = await centre('Shoot');
   expect(Math.abs(nx - (x - 90)) + Math.abs(ny - (y - 20))).toBeLessThan(3);
   await page.getByRole('button', { name: 'Done' }).tap();
-  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('penalty-sim.settings.v1')!).field.touch.at.shoot[0])).toBeGreaterThan(30);
+  // The browser turns a tap into a click a moment later.
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('penalty-sim.settings.v1') ?? 'null')?.field.touch.at.shoot[0] ?? 0)).toBeGreaterThan(30);
 });

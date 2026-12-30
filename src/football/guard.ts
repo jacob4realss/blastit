@@ -5,7 +5,9 @@ import { PITCH } from './config';
 import type { Footballer, Side } from './footballer';
 import type { FootballMatch } from './match';
 
-const REACH = { standing: 0.72, hands: 0.17, body: 0.27, dive: [4.6, 6.4], maxDive: 2.55 } as const;
+/** How much of the way to the ball is covered by arm or leg instead of the whole body. */
+const SPAN: Record<string, number> = { dive: 0.95, low: 0.95, smother: 0.95, reflex: 0.95, foot: 0.8 };
+const REACH = { standing: 0.72, reflex: 1.3, hands: 0.17, body: 0.27, dive: [4.6, 6.4], maxDive: 2.55 } as const;
 
 /** What a keeper has seen of the ball, a moment ago. */
 interface Glimpse {
@@ -28,7 +30,7 @@ export class Guard {
   /** Hands during a dive, world space: the animation reaches for the same point. */
   readonly hands = new Vector3();
   readonly hips = new Vector3();
-  dive: { sx: number; sz: number; tx: number; ty: number; tz: number; t: number; dur: number; style: 'dive' | 'low' | 'catch' | 'punch' | 'smother' | 'foot' } | null = null;
+  dive: { sx: number; sz: number; tx: number; ty: number; tz: number; t: number; dur: number; style: 'dive' | 'low' | 'catch' | 'punch' | 'smother' | 'foot' | 'reflex' } | null = null;
   private readonly seen: Glimpse[] = [];
   private holdTime = 0;
   /** Seconds since the last reaction to a new flight. */
@@ -36,6 +38,8 @@ export class Guard {
   private lastSpeed = 0;
   private skew = { x: 0, y: 0 };
   private rushing = 0;
+  /** Set, because an opponent in range can be seen swinging a leg at the ball. */
+  braced = false;
   /** A person holding triangle calls the keeper out. */
   rush = false;
 
@@ -57,7 +61,7 @@ export class Guard {
     this.seen.length = 0;
     this.holdTime = this.rushing = 0;
     this.player.holding = false;
-    this.rush = false;
+    this.rush = this.braced = false;
   }
 
   /** Has the ball in the hands. */
@@ -105,6 +109,8 @@ export class Guard {
     const skill = p.skill('positioning');
     p.face = { x: m.ball.x, z: m.ball.z };
     const danger = m.possession !== this.team;
+    // Somebody near is winding up: stand still, on both feet, until it is clear where the ball goes.
+    this.braced = danger && dist < 27 && m.active((1 - this.team) as Side).some((q) => (q.act?.kind === 'kick' || q.act?.kind === 'header') && q.act.t < q.act.at && Math.hypot(q.x - m.ball.x, q.z - m.ball.z) < 2.2);
     // A ball played behind the defence: go if it can be reached clearly before anybody else.
     const c = m.carrier;
     if (!c && m.live && !m.play.shot) {
@@ -142,6 +148,10 @@ export class Guard {
     const x = clamp((bx / dist) * off + Math.sin(m.time * 0.7 + this.team) * wrong, -3.2, 3.2);
     const z = line + out * Math.max(0.5, (bz / dist) * off);
     const d = Math.hypot(x - p.x, z - p.z);
+    if (this.braced && d < 1.3) {
+      p.wish = 0;
+      return;
+    }
     p.toward(x, z, d > 5 ? 5.8 : d > 1.2 ? 4.2 : 2.6, 0.12);
   }
 
@@ -214,8 +224,10 @@ export class Guard {
       return;
     }
     if (side > REACH.maxDive) x = p.x + Math.sign(x - p.x) * REACH.maxDive;
-    const style = side < REACH.standing ? (y < 0.5 && left < 0.18 ? 'foot' : 'catch') : y < 0.7 ? 'low' : 'dive';
-    this.launch(p, x, y, p.z, Math.max(0.1, side < REACH.standing ? Math.max(0.09, left) : (side - 0.45) / quick + 0.06), style);
+    // From close range there is no time to leave the ground: an arm or a leg goes out on its own.
+    const snap = left < 0.24 && side >= REACH.standing && side < REACH.reflex;
+    const style = snap ? (y < 0.5 ? 'foot' : 'reflex') : side < REACH.standing ? (y < 0.5 && left < 0.18 ? 'foot' : 'catch') : y < 0.7 ? 'low' : 'dive';
+    this.launch(p, x, y, p.z, snap ? 0.09 + (side - 0.35) / lerp(5.5, 8, p.skill('reflexes')) : Math.max(0.1, side < REACH.standing ? Math.max(0.09, left) : (side - 0.45) / quick + 0.06), style);
   }
 
   /** The ball is in the area and was not passed back by a team-mate. */
@@ -247,7 +259,7 @@ export class Guard {
     const dz = d.tz - d.sz;
     const flat = d.style === 'dive' || d.style === 'low' || d.style === 'smother';
     const far = Math.hypot(dx, dz) || 1;
-    const span = flat ? Math.min(far, 0.95) : Math.min(far, 0.35);
+    const span = Math.min(far, SPAN[d.style] ?? 0.35);
     const hx = d.sx + dx * e * Math.max(0, (far - span) / far);
     const hz = d.sz + dz * e * Math.max(0, (far - span) / far);
     const sink = flat ? clamp((d.t - d.dur) / 0.3, 0, 1) : 0;
@@ -283,7 +295,7 @@ export class Guard {
     if (this.dive) {
       hands = gap(from, b, this.hands, this.hands) - BALL.radius - REACH.hands;
       body = gap(from, b, this.hips, this.hands) - BALL.radius - REACH.body * 0.62;
-      if (this.dive.style === 'foot' || this.dive.style === 'catch' || this.dive.style === 'punch') body = Math.min(body, gap(from, b, _a.set(p.x, 0.1, p.z), _b.set(p.x, 1.6, p.z)) - BALL.radius - REACH.body * 0.8);
+      if (this.dive.style === 'foot' || this.dive.style === 'reflex' || this.dive.style === 'catch' || this.dive.style === 'punch') body = Math.min(body, gap(from, b, _a.set(p.x, 0.1, p.z), _b.set(p.x, 1.6, p.z)) - BALL.radius - REACH.body * 0.8);
     } else {
       // On the feet: arms cover what is near and not too quick.
       body = gap(from, b, _a.set(p.x, 0.15, p.z), _b.set(p.x, p.info.height - 0.2, p.z)) - BALL.radius - REACH.body * 0.8;
@@ -302,7 +314,7 @@ export class Guard {
     const shotLike = !!threat && speed > 7;
     const handling = p.skill('handling');
     const stretch = this.dive ? Math.hypot(this.dive.tx - this.dive.sx, this.dive.tz - this.dive.sz) : 0;
-    const hold = this.dive?.style === 'punch' || this.dive?.style === 'foot' ? 0 : clamp(1.18 * handling - Math.max(0, speed - 12) * 0.045 - stretch * 0.14 - (hands > 0 ? 0.25 : 0) + (speed < 9 ? 0.4 : 0), 0, 0.99);
+    const hold = this.dive?.style === 'punch' || this.dive?.style === 'foot' || this.dive?.style === 'reflex' ? 0 : clamp(1.18 * handling - Math.max(0, speed - 12) * 0.045 - stretch * 0.14 - (hands > 0 ? 0.25 : 0) + (speed < 9 ? 0.4 : 0), 0, 0.99);
     if (shotLike) {
       m.stats[this.team].saves++;
       p.tally.saves++;

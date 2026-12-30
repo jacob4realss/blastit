@@ -193,7 +193,7 @@ diffuseColor.rgb=surface(vGround,toEye,bare,paint);
     this.root.add(this.ground);
     if (quality.grassBlades > 0) this.grass.push(this.makeBlades(quality.grassBlades, quality.grassRadius * 2, this.focus, 5));
     if (quality.grassNear > 0) this.grass.push(this.makeBlades(quality.grassNear, 4.4, this.near, 6));
-    this.root.add(...this.grass);
+    for (const b of this.grass) this.root.add(b);
   }
 
   private shared() {

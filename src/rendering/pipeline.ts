@@ -114,6 +114,8 @@ export class Pipeline {
   private h = 1;
   /** Adaptive resolution, on unless the player fixes it. */
   dynamic = true;
+  /** Still too slow at the lowest resolution: this level asks too much of the device. */
+  exhausted = false;
 
   constructor(
     private readonly scene: Scene,
@@ -158,6 +160,8 @@ export class Pipeline {
   setQuality(q: Quality): void {
     this.quality = q;
     this.scale = 1;
+    this.slow = 0;
+    this.exhausted = false;
     this.build();
     this.resize(this.w, this.h);
   }
@@ -165,7 +169,7 @@ export class Pipeline {
   resize(w: number, h: number): void {
     this.w = w;
     this.h = h;
-    const pr = Math.min(window.devicePixelRatio * (this.quality.pixelRatio < 1 ? this.quality.pixelRatio : 1), this.quality.pixelRatio) * this.scale;
+    const pr = Math.min(window.devicePixelRatio, 2.5, Math.sqrt((this.quality.pixels * 1e6) / Math.max(1, w * h))) * this.scale;
     this.renderer.setPixelRatio(pr);
     this.renderer.setSize(w, h);
     this.composer?.setPixelRatio(pr);
@@ -183,10 +187,11 @@ export class Pipeline {
 
   /** Drop resolution after sustained slow frames, recover slowly. */
   adapt(frameMs: number): void {
-    if (!this.dynamic || frameMs > 250) return;
+    if (!this.dynamic || frameMs >= 250) return;
     this.slow += frameMs > 18.5 ? 1 : frameMs < 13 ? -0.35 : -0.05;
     this.slow = Math.max(-240, this.slow);
     if (this.slow > 50 && this.scale > 0.6) this.rescale(this.scale - 0.1);
+    else if (this.slow > 150) (this.exhausted = true), (this.slow = 0);
     else if (this.slow <= -240 && this.scale < 1) this.rescale(this.scale + 0.1);
   }
   private rescale(s: number): void {

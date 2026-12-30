@@ -143,7 +143,7 @@ export class KickOff {
     });
     m.events.on('substitution', (s) => {
       hud.say('Substitution', `${s.on.name} for ${s.off.name}`, 2.6);
-      g.stage.squad.refresh(g.settings.quality);
+      g.stage.squad.refresh(g.quality);
     });
     m.events.on('tactic', (t) => hud.say(pages.tacticName(m, t.team), club(t.team), 1.5));
     m.events.on('penalty', (spot) => g.beginSpot(spot, m));

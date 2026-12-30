@@ -3,7 +3,7 @@ import { el } from './dom';
 export type Item =
   | { type: 'button'; label: string; note?: string; primary?: boolean; run: () => void }
   | { type: 'choice'; label: string; note?: string; options: readonly { label: string; value: unknown }[]; get: () => unknown; set: (v: never) => void }
-  | { type: 'slider'; label: string; min: number; max: number; step: number; get: () => number; set: (v: number) => void; format?: (v: number) => string }
+  | { type: 'slider'; label: string; note?: string; min: number; max: number; step: number; get: () => number; set: (v: number) => void; format?: (v: number) => string }
   | { type: 'bind'; label: string; get: () => string; capture: (done: () => void) => void }
   | { type: 'heading'; label: string }
   | { type: 'node'; node: HTMLElement };
@@ -79,7 +79,7 @@ export class Menu {
           out.textContent = fmt(it.get());
         };
         r.addEventListener('input', () => set(Number(r.value)));
-        const b = el('div.item.slider', { tabindex: 0, role: 'group', 'aria-label': it.label }, el('span', {}, it.label), el('div.pick', {}, r, out));
+        const b = el('div.item.slider', { tabindex: 0, role: 'group', 'aria-label': it.label }, el('span', {}, it.label, it.note ? el('small', {}, it.note) : null), el('div.pick', {}, r, out));
         (b as Adjustable).adjust = (d) => set(it.get() + d * Math.max(it.step, (it.max - it.min) / 20));
         return b;
       }

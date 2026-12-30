@@ -21,6 +21,8 @@ export interface MotionWorld {
   owner: boolean;
   /** A pass on its way to this player. */
   meant: boolean;
+  /** For a keeper: an opponent within range is about to strike the ball. For others: in the area with the ball out wide. */
+  alert: boolean;
 }
 
 /** One foot between two landings. */
@@ -93,6 +95,9 @@ export class OutfieldMotion {
   private clock = 0;
   private crouch = 0;
   private bank = 0;
+  /** When the last hop on the spot began. */
+  private hop = -9;
+  private alerted = false;
   private glance = { until: 0, next: 4, side: 1 };
   private readonly stances = new Float32Array(REST.length);
   private readonly gaits: { g: Gait; w: number }[] = [];
@@ -225,7 +230,7 @@ export class OutfieldMotion {
       goal[S('toes')] = near * 0.75;
       goal[S('ready')] = 0.25 + (1 - near) * 0.35;
       goal[S('relaxed')] = (1 - near) * 0.4;
-      crouch = near * 0.6;
+      crouch = near * 0.6 + (w.alert ? 0.25 : 0);
     } else {
       // Ready to receive near the ball; further off weight on both feet and hands loose.
       const near = ramp(30, 9, d);
@@ -237,6 +242,8 @@ export class OutfieldMotion {
       goal[S(this.manner.rest)]! += (1 - near) * 0.25;
       goal[S(this.seed % 2 ? 'weary' : 'bent')]! += tired * (1 - near) * 1.6;
       crouch = near * 0.25;
+      // In the area, waiting for a cross: side on, on the toes, arms out to feel for the marker.
+      if (w.alert) (goal[S('toes')]! += 0.7), (goal[S('wide')]! += 0.45), (goal[S('relaxed')] = 0), (goal[S(this.manner.rest)]! *= 0.3), (crouch = 0.45);
       if (mine) (goal[S('ready')]! += 0.5), (goal[S('toes')]! += 0.5), (goal[S('relaxed')] = 0), (crouch = 0.6);
     }
     let sum = 0;
@@ -605,6 +612,15 @@ export class OutfieldMotion {
     } else if (w.live && !p.act && far > 9 && this.clock < g.until) {
       _w.set(this.x + Math.sin(yaw + g.side * 1.5) * 9, 1.4, this.z + Math.cos(yaw + g.side * 1.5) * 9);
       pose.look.copy(_w);
+    }
+    // A keeper's little hop as a shot is about to come, landing on both feet ready to go either way.
+    if (p.keeper && w.alert && !this.alerted && this.clock - this.hop > 0.9) this.hop = this.clock;
+    this.alerted = w.alert;
+    const h = (this.clock - this.hop) / 0.26;
+    if (p.keeper && h < 1 && h > 0 && !this.moving) {
+      const up = Math.sin(Math.PI * h) * 0.055;
+      pose.pelvis.y += up * 1.25;
+      for (const q of SIDES) (pose.foot[q].pos.y += up), (pose.foot[q].pin = 0);
     }
     pose.grip.w = 0;
     for (const q of SIDES) {
@@ -1261,6 +1277,29 @@ export class OutfieldMotion {
         placeFoot(rig, f, out, lerp(this.x, hands.x, k), 0.06 * k, lerp(this.z, hands.z, k), p.yaw + lat(out) * 0.7, -0.2 * k);
         f.pin = 0;
         pose.pelvis.y -= 0.22 * k;
+        return;
+      }
+      if (d.style === 'reflex') {
+        // No time to dive: the nearer arm is thrown out, the other stays home, the body leans after it.
+        const dx = (hands.x - this.x) * Math.cos(p.yaw) - (hands.z - this.z) * Math.sin(p.yaw);
+        const out: Side = dx > 0 ? 'L' : 'R';
+        const f = pose.foot[out];
+        placeFoot(rig, f, out, lerp(this.x, hands.x, 0.62 * k), 0.04 * Math.sin(Math.PI * k), lerp(this.z, hands.z, 0.62 * k), p.yaw + lat(out) * 0.5, 0);
+        f.pin = 0;
+        pose.pelvis.y -= 0.12 * k;
+        pose.spine.z -= Math.sign(dx) * 0.38 * k;
+        for (const side of SIDES) {
+          const a = pose.arm[side];
+          a.spread = 1;
+          a.curl = 0.05;
+          if (side === out) {
+            a.world.copy(hands);
+            a.worldW = Math.max(0.35, k);
+            a.palm.set(Math.sin(p.yaw), 0, Math.cos(p.yaw));
+            a.palmW = 0.9;
+          } else a.pos.lerp(_v.set(0.62, -0.35, 0.3), k);
+        }
+        pose.lookW = 0.9;
         return;
       }
       if (hands.y > 2) for (const side of SIDES) pose.foot[side].pin = 0;

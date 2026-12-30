@@ -34,7 +34,10 @@ export interface FieldSettings {
 }
 export interface Settings {
   field: FieldSettings;
-  quality: QualityName;
+  /** Automatic picks a level for this device and lowers it if the picture cannot keep up. */
+  quality: QualityName | 'auto';
+  /** What automatic has settled on here, empty until it has. */
+  tuned: QualityName | '';
   dynamicResolution: boolean;
   weather: WeatherName;
   /** Lightning swells softly once instead of flashing twice. */
@@ -51,7 +54,8 @@ export interface Settings {
 const KEY = 'penalty-sim.settings.v1';
 export const defaults = (): Settings => ({
   field: { view: 'broadcast', zoom: 1, height: 1, radar: true, radarSize: 1, radarOpacity: 0.7, nextMarker: true, passHelp: 'assisted', buffer: 0.12, interface: 'auto', touch: defaultTouch() },
-  quality: globalThis.matchMedia?.('(pointer: coarse)').matches ? 'low' : 'high',
+  quality: 'auto',
+  tuned: '',
   dynamicResolution: true,
   weather: 'dry',
   reducedFlashing: !!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches,

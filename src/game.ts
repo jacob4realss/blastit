@@ -22,6 +22,8 @@ import { penaltyProfile } from './football/squads';
 import { SPOT, type Penalty } from './gameplay/penalty';
 import { TEAMS } from './gameplay/teams';
 import { initPhysics, PhysicsWorld } from './physics/world';
+import { guessQuality, lower, thisMachine } from './rendering/detect';
+import type { QualityName } from './rendering/quality';
 import { Stage, loadRigs } from './rendering/stage';
 import { capture, frameSize, type Filmed, type Frame } from './replay/frame';
 import { Recorder, ReplayPlayer } from './replay/recorder';
@@ -66,6 +68,7 @@ export class Game {
   private hype = 0;
   private casting: string | null = null;
   paused = false;
+  private guess: QualityName | null = null;
   private reticle = true;
   private simMs = 0;
   private focusPoint = new Vector3(0, 0, 9);
@@ -89,7 +92,7 @@ export class Game {
     progress(0.03, 'Physics');
     [, this.rigs] = await Promise.all([initPhysics(), loadRigs()]);
     this.world = new PhysicsWorld();
-    this.stage = new Stage(this.view, this.world.net, this.world.farNet, this.rigs, this.settings.quality);
+    this.stage = new Stage(this.view, this.world.net, this.world.farNet, this.rigs, this.quality);
     this.stage.pipeline.dynamic = this.settings.dynamicResolution;
     this.stage.setWeather(this.settings.weather, this.settings.reducedFlashing);
     this.stage.weather.onThunder = (s) => this.audio.thunder(s.delay, s.distance);
@@ -388,6 +391,7 @@ export class Game {
     this.devices.poll(now);
     this.pollMenuPad(now);
     this.stage.pipeline.adapt(dt * 1000);
+    this.relieve();
 
     const t0 = performance.now();
     if (!this.paused && !this.casting && !this.landscape.blocked) {
@@ -639,12 +643,30 @@ export class Game {
     });
   }
 
+  /** The level in use: the one chosen, or what automatic has found to suit this device. */
+  get quality(): QualityName {
+    const s = this.settings;
+    if (s.quality !== 'auto') return s.quality;
+    return s.tuned || (this.guess ??= guessQuality(thisMachine()));
+  }
+  /** Automatic goes down a level when even the lowest resolution is too slow, at a moment when nobody is playing. */
+  private relieve(): void {
+    const s = this.settings;
+    const p = this.stage.pipeline;
+    if (!p.exhausted || (this.kick?.match.live && !this.paused) || this.stage.critical) return;
+    p.exhausted = false;
+    if (s.quality !== 'auto' || this.quality === 'low') return;
+    s.tuned = lower(this.quality);
+    this.applySettings();
+    this.kick && this.stage.squad.refresh(this.quality);
+  }
+
   applySettings(): void {
     const s = this.settings;
     saveSettings(s);
     this.audio.setVolumes(s.volumes);
     this.stage.pipeline.dynamic = s.dynamicResolution;
-    this.stage.setQuality(s.quality);
+    this.stage.setQuality(this.quality);
     this.stage.setWeather(s.weather, s.reducedFlashing);
     this.touch.field.apply(s.field.touch);
     this.resize();

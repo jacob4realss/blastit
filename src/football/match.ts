@@ -36,7 +36,7 @@ export const FLOW: Record<FootballState, FootballState[]> = {
   KICKOFF: LIVE,
   PLAYING: ['ADVANTAGE', 'BALL_OUT_OF_PLAY', 'GOAL_CONFIRMATION', 'HALFTIME', 'FULLTIME'],
   ADVANTAGE: ['PLAYING', 'BALL_OUT_OF_PLAY', 'GOAL_CONFIRMATION', 'HALFTIME', 'FULLTIME'],
-  BALL_OUT_OF_PLAY: ['THROW_IN', 'CORNER_KICK', 'GOAL_KICK', 'DIRECT_FREE_KICK', 'INDIRECT_FREE_KICK', 'PENALTY_KICK'],
+  BALL_OUT_OF_PLAY: ['THROW_IN', 'CORNER_KICK', 'GOAL_KICK', 'DIRECT_FREE_KICK', 'INDIRECT_FREE_KICK', 'PENALTY_KICK', 'HALFTIME', 'FULLTIME'],
   THROW_IN: LIVE,
   CORNER_KICK: LIVE,
   GOAL_KICK: LIVE,
@@ -44,8 +44,8 @@ export const FLOW: Record<FootballState, FootballState[]> = {
   INDIRECT_FREE_KICK: LIVE,
   PENALTY_KICK: ['PLAYING', 'GOAL_CONFIRMATION', 'BALL_OUT_OF_PLAY'],
   GOAL_CONFIRMATION: ['GOAL_CELEBRATION'],
-  GOAL_CELEBRATION: ['INSTANT_REPLAY', 'KICKOFF', 'BALL_OUT_OF_PLAY'],
-  INSTANT_REPLAY: ['KICKOFF', 'BALL_OUT_OF_PLAY'],
+  GOAL_CELEBRATION: ['INSTANT_REPLAY', 'KICKOFF', 'BALL_OUT_OF_PLAY', 'HALFTIME', 'FULLTIME'],
+  INSTANT_REPLAY: ['KICKOFF', 'BALL_OUT_OF_PLAY', 'HALFTIME', 'FULLTIME'],
   HALFTIME: ['SECOND_HALF_KICKOFF'],
   FULLTIME: ['MATCH_STATISTICS'],
   MATCH_STATISTICS: [],
@@ -290,6 +290,8 @@ export class FootballMatch {
     this.stateTime += dt;
     this.ticks++;
     if (this.state === 'PENALTY_KICK') return this.tickPenalty(spotInputs, confirm);
+    // Every step that starts with the ball in play counts, whatever happens during it.
+    if (this.live && !this.clock.over) this.clock.tick();
 
     if (this.ticks % 4 === 0 || this.play.kicked) this.path.update(this.world.ballPos, this.world.ballVel, this.world.ballSpin);
     this.play.kicked = false;
@@ -312,7 +314,6 @@ export class FootballMatch {
     for (const c of this.world.contacts) this.events.emit('contact', c);
 
     if (this.live) {
-      this.clock.tick();
       if (this.possession !== null) this.stats[this.possession].possession += dt;
       this.play.contest(dt);
       this.referee();
@@ -337,7 +338,11 @@ export class FootballMatch {
         break;
       case 'BALL_OUT_OF_PLAY':
         this.play.contest(PHYSICS.dt, true);
-        if (t > (this.restart!.kind === 'throwIn' ? 0.7 : 1.1)) this.setup.place();
+        if (t > (this.restart!.kind === 'throwIn' ? 0.7 : 1.1)) {
+          // Time ran out as the ball went dead: only a penalty is still taken.
+          if (this.restart!.kind !== 'penalty' && this.timeUp()) this.whistleHalf();
+          else this.setup.place();
+        }
         break;
       case 'GOAL_CONFIRMATION':
         if (t > 0.35) this.enter('GOAL_CELEBRATION');
@@ -369,6 +374,7 @@ export class FootballMatch {
 
   private afterGoal(): void {
     if (this.options.drill !== 'none') return this.setup.drill();
+    if (this.timeUp()) return this.whistleHalf();
     this.kickoff((1 - this.goals[this.goals.length - 1]!.team) as Side, 'KICKOFF');
   }
 
@@ -387,10 +393,15 @@ export class FootballMatch {
       else if (near || far || p.z < -r || p.z > PITCH.length + r) this.overGoalLine(p.z < PITCH.length / 2);
       else if (Math.abs(p.x) > PITCH.halfWidth + r) this.stop('throwIn', other(this.lastTouch?.team ?? 0), Math.sign(p.x) * (PITCH.halfWidth + 0.05), clamp(p.z, 0.5, PITCH.length - 0.5));
     }
-    if (this.live && this.options.drill === 'none') {
-      if (this.clock.elapsed >= this.clock.halfSeconds && this.clock.added === 0 && this.options.addedTime > 0) this.clock.added = Math.min(this.options.addedTime, Math.round(this.deadTime * 0.12));
-      if (this.clock.over) this.whistleHalf();
-    }
+    if (this.live && this.timeUp()) this.whistleHalf();
+  }
+
+  /** The half has run its course, added time included. */
+  private timeUp(): boolean {
+    if (this.options.drill !== 'none') return false;
+    const c = this.clock;
+    if (c.elapsed >= c.halfSeconds && c.added === 0 && this.options.addedTime > 0) c.added = Math.min(this.options.addedTime, Math.round(this.deadTime * 0.12));
+    return c.over;
   }
 
   private goal(team: Side): void {
@@ -546,6 +557,7 @@ export class FootballMatch {
   private whistleHalf(): void {
     this.play.settleShot('off');
     this.advantage = null;
+    this.restart = null;
     this.carrier = null;
     this.play.offside.clear();
     this.humans.forEach((h) => h?.reset());

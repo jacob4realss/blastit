@@ -104,6 +104,34 @@ describe('a whole match', () => {
     expect(CLOCK.half).toBe(90);
   });
 
+  it('ends the half when time runs out as the ball goes dead, but still lets a penalty be taken', () => {
+    const last = (m: FootballMatch) => {
+      m.begin();
+      until(m, () => m.live);
+      while (m.clock.elapsed < 90 - 1.5 / 120) m.clock.tick();
+      clear(m);
+    };
+    const out = make({ seed: 8, intro: false });
+    last(out);
+    loose(out, [33.99, 0.11, 50], [20, 0, 0]);
+    expect(until(out, () => out.state === 'HALFTIME', 3)).toBe(true);
+    expect(out.clock.text).toBe('45:00');
+    const goal = make({ seed: 8, intro: false });
+    last(goal);
+    loose(goal, [0, 0.5, 0.02], [0, 0, -20]);
+    until(goal, () => goal.goals.length === 1, 2);
+    expect(goal.goals).toHaveLength(1);
+    expect(until(goal, () => goal.state === 'HALFTIME', 8)).toBe(true);
+    const spot = make({ seed: 8, intro: false });
+    last(spot);
+    const t = spot.dir[0] < 0 ? 0 : 1;
+    const by = spot.teams[(1 - t) as 0 | 1][3]!;
+    const on = spot.teams[t][9]!;
+    on.place(2, 8, Math.PI);
+    spot.foul(by, on, 0.2);
+    expect(until(spot, () => spot.state === 'PENALTY_KICK', 4)).toBe(true);
+  });
+
   it('gives the same match for the same seed', () => {
     const play = () => {
       const m = make({ seed: 11, halfSeconds: 15 }, new PhysicsWorld());

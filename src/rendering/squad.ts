@@ -13,7 +13,7 @@ import type { QualityName } from './quality';
 const REFEREE_KIT: KitColors = { primary: '#15171a', secondary: '#15171a', accent: '#d9e23a', shorts: '#15171a', socks: '#15171a', boots: '#17191d', bootsAccent: '#d9e23a', text: '#15171a', pattern: 'plain' };
 
 /** How tall somebody must stand on the screen, in pixels, to be drawn at the first, second and third level of detail. */
-const TALL: Record<QualityName, readonly [number, number, number]> = { low: [900, 210, 74], medium: [560, 130, 56], high: [400, 96, 42], ultra: [300, 72, 30] };
+const TALL: Record<QualityName, readonly [number, number, number]> = { low: [700, 170, 52], medium: [560, 130, 48], high: [400, 96, 42], ultra: [300, 72, 30] };
 
 interface Body {
   figure: Figure;
@@ -187,6 +187,8 @@ export class Squad {
       w.dive = g?.dive ? { hips: g.hips, hands: g.hands, style: g.dive.style, t: g.dive.t, dur: g.dive.dur } : null;
       w.live = m.live;
       w.owner = i < 22 && m.carrier === p;
+      w.meant = i < 22 && m.live && m.play.pass?.to === p;
+      w.alert = i < 22 && m.live && (p.keeper ? m.guards[p.team].braced : m.possession === p.team && Math.abs(m.ball.x) > 16 && m.ahead(p.team, m.ball.z) > 72 && m.ahead(p.team, p.z) > 86 && Math.abs(p.x) < 14);
       const step = Math.min(this.lag[i]!, 0.1);
       b.motion.update(step, p, w);
       this.lag[i] = 0;
@@ -241,6 +243,6 @@ export class Squad {
     this.markers.forEach((m) => (m.geometry.dispose(), (m.material as MeshBasicMaterial).dispose()));
   }
 }
-const _w: MotionWorld = { ball: new Vector3(), ballVel: new Vector3(), time: 0, dive: null, hands: false, live: false, owner: false, meant: false };
+const _w: MotionWorld = { ball: new Vector3(), ballVel: new Vector3(), time: 0, dive: null, hands: false, live: false, owner: false, meant: false, alert: false };
 const even = new Proxy({}, { get: () => 75 }) as SquadPlayer['attributes'];
 const blank: SquadPlayer = { id: 'referee', name: '', number: 0, role: 'CM', height: 1.82, weight: 78, build: 'average', foot: 'R', attributes: even, look: { body: 'striker_a', skin: 0.3, hair: 0, hairColour: 1, boots: '#17191d', tape: false } };
