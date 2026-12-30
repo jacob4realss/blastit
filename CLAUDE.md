@@ -4,7 +4,7 @@ Two games in one: the penalty shootout and the eleven-a-side Kick Off match (wit
 
 ## Rules that must not be broken
 - Outcomes come from physics. Never decide a goal or save in advance, never move the ball by script after launch, never pull an off-target aim back on target.
-- Kick Off: no composure ring in open play; two halves of exactly 90 real seconds with a clock 30 times as fast; the clock stops whenever play is stopped, and a half ends only once a pending penalty has been taken. Computer players and goalkeepers never read a person's input, power or aim, obey the same speeds and ball physics, and difficulty changes only their judgement and reaction. `tests/unit/football.test.ts` guards this.
+- Kick Off: no composure ring in open play (the mark under a high ball has a fixed size and is display only); two halves of exactly 90 real seconds with a clock 30 times as fast; the clock stops whenever play is stopped, and a half ends only once a pending penalty has been taken. Computer players and goalkeepers never read a person's input, power or aim, obey the same speeds and ball physics, and difficulty changes only their judgement and reaction. `tests/unit/football.test.ts` guards this.
 - The goalkeeper AI receives only `KeeperView` (visible bodies and ball, own memory). Never aim, power, inputs or the shot's target. `tests/unit/penalty.test.ts` guards this.
 - A committed dive is irreversible. No guaranteed saves.
 - Input at or after contact never affects the ball.

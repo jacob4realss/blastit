@@ -34,6 +34,8 @@ const VIEW: Record<View, { height: number; back: number; fov: number; lead: numb
   endToEnd: { height: 15, back: 24, fov: 40, lead: 1 },
   player: { height: 14, back: 22.5, fov: 32.5, lead: 0.6 },
 };
+/** How far up the picture a high ball may go, as a share of the way from the middle to the top. */
+const HEADROOM = 0.72;
 /** Seconds the picture takes to catch up: the aim first, the dolly after it, the lens last. */
 const EASE = { look: 0.36, dolly: 0.5, lens: 0.9 };
 
@@ -123,9 +125,19 @@ export class Broadcast {
           l.z += a.own * 5;
           p.set(l.x * 0.8, height, ball.z - a.own * back * 0.9);
         } else {
-          l.x = clamp(l.x * 0.8 - 0.6, -23, 24);
+          // Near this side's touchline the picture looks further down: what is at its bottom edge lies under radar and thumbs.
+          l.x = clamp(l.x * 0.8 - 0.6 + Math.max(0, l.x - 12) * 0.22, -23, 31);
           l.z = clamp(l.z, 12, 93);
-          p.set(l.x + back, height, l.z);
+          p.set(Math.min(l.x, 24) + back, height, l.z);
+        }
+        // A high ball: a wider lens and a tilt up, so that it stays in the picture above the place it is coming down on.
+        const down = Math.atan2(p.y - l.y, Math.hypot(p.x - l.x, p.z - l.z));
+        const high = ball.y + Math.max(0, a.velocity.y) * EASE.look;
+        const over = down - Math.atan2(p.y - high, Math.hypot(p.x - ball.x, p.z - ball.z));
+        if (high > 2.5 && over > 0) {
+          fov = clamp(Math.max(fov, (over / HEADROOM) * 2 * (180 / Math.PI)), 30, 42);
+          const spare = over - ((fov * Math.PI) / 360) * HEADROOM;
+          if (spare > 0) l.y = p.y - Math.tan(down - spare) * Math.hypot(p.x - l.x, p.z - l.z);
         }
         if (low && s.kind === 'setPiece') {
           // Behind the ball for a direct free kick.

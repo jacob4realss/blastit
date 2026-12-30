@@ -1,4 +1,5 @@
-import { BufferGeometry, Color, Float32BufferAttribute, Group, Mesh, MeshBasicMaterial, type PerspectiveCamera, Vector3 } from 'three';
+import { BufferGeometry, Color, Float32BufferAttribute, Group, Mesh, MeshBasicMaterial, type PerspectiveCamera, RingGeometry, Vector3 } from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { cast } from '../characters/casting';
 import { type MotionWorld, OutfieldMotion } from '../animation/outfieldMotion';
 import { clips } from '../animation/library';
@@ -31,6 +32,8 @@ export class Squad {
   readonly referee: Footballer;
   readonly heads: Vector3[] = [];
   private readonly markers: Mesh[] = [];
+  /** Where a high ball will come down: small against the crowd, it is easily lost from sight. Four arcs of a fixed size, nothing like the penalty taker's ring. */
+  private readonly drop = new Mesh(mergeGeometries([0, 1, 2, 3].map((k) => new RingGeometry(0.62, 0.8, 8, 1, k * Math.PI / 2 + 0.3, 0.97))).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color: '#eef2ee', transparent: true, depthWrite: false, toneMapped: false }));
   private match: FootballMatch | null = null;
   private wanted: string[] = [];
   private frame = 0;
@@ -40,7 +43,9 @@ export class Squad {
   private fresh = true;
 
   constructor() {
-    this.root.add(this.shade.mesh);
+    this.root.add(this.shade.mesh, this.drop);
+    this.drop.visible = false;
+    this.drop.renderOrder = 3;
     const official = { ...blank, name: 'Referee' };
     this.referee = new Footballer(0, 22, official, { role: 'CM', side: 0, depth: 0 });
     for (let i = 0; i < 23; i++) this.heads.push(new Vector3());
@@ -230,6 +235,12 @@ export class Squad {
       mesh.scale.setScalar(size);
       mesh.quaternion.copy(camera.quaternion);
     });
+    const high = m ? Math.min(1, Math.max(0, (m.ball.y - 1.6) / 2)) : 0;
+    const land = show && high > 0 && m!.live && !m!.world.held && m!.humans.some(Boolean) ? m!.path.points.find((q) => q.y < 0.25) : undefined;
+    this.drop.visible = !!land;
+    if (!land) return;
+    this.drop.position.set(land.x, 0.04, land.z);
+    (this.drop.material as MeshBasicMaterial).opacity = 0.7 * high;
   }
 
   clear(): void {
@@ -240,6 +251,8 @@ export class Squad {
   dispose(): void {
     this.clear();
     this.shade.dispose();
+    this.drop.geometry.dispose();
+    (this.drop.material as MeshBasicMaterial).dispose();
     this.markers.forEach((m) => (m.geometry.dispose(), (m.material as MeshBasicMaterial).dispose()));
   }
 }

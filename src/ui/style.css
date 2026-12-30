@@ -76,6 +76,7 @@ body { touch-action: none; -webkit-touch-callout: none; -webkit-user-select: non
 .items { touch-action: pan-y; display: flex; flex-direction: column; gap: 2px; overflow-y: auto; min-height: 0; margin-left: -16px; scrollbar-width: thin; }
 .items h3 { font-size: .95rem; font-weight: 600; color: var(--mute); padding: 20px 16px 6px; }
 .item { all: unset; box-sizing: border-box; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 11px 16px; border-radius: 6px; font-weight: 560; font-size: 1.08rem; flex: none; }
+@media (min-width: 640px) { .item:not(.choice, .slider) > span { flex: none; } }
 .item small { display: block; font-weight: 400; font-size: .88rem; color: var(--mute); }
 .panel[data-screen=main] .item { font-size: 1.35rem; font-weight: 640; font-variation-settings: 'wdth' 84; padding-block: 9px; }
 .panel[data-screen=main] .item small { font-variation-settings: 'wdth' 100; font-size: .92rem; opacity: 0; }

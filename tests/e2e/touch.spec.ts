@@ -139,8 +139,20 @@ test('a finger that slides changes the kick, and the buttons can be moved', asyn
   await open(page, 'football=free&seed=3');
   const cdp = await page.context().newCDPSession(page);
   const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', pts: [number, number][]) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
-  const run = (s: number) => page.evaluate((t) => (window as any).run(t), s);
-  await page.evaluate(() => { const w = window as any; const frame = w.game.frame.bind(w.game); w.game.frame = (t: number) => frame(Math.max(t, performance.now())); w.kicks = []; w.game.kick.match.events.on('kick', (k: any) => w.kicks.push(k.type)); });
+  // Fingers carry the browser's own time, so the hand-driven clock catches up with it before every stretch.
+  const run = (s: number) =>
+    page.evaluate((s) => {
+      const w = window as any;
+      const g = w.game;
+      const { pipeline } = g.stage;
+      const draw = pipeline.render;
+      let now = Math.max(g.last, performance.now());
+      pipeline.render = () => undefined;
+      for (let t = 0; t < s; t += 1 / 60) g.frame((now += 1000 / 60));
+      pipeline.render = draw;
+      g.frame((now += 0.01));
+    }, s);
+  await page.evaluate(() => { const w = window as any; w.kicks = []; w.game.kick.match.events.on('kick', (k: any) => w.kicks.push(k.type)); });
   await run(1);
   const centre = async (name: string): Promise<[number, number]> => { const b = (await page.getByRole('button', { name, exact: true }).boundingBox())!; return [b.x + b.width / 2, b.y + b.height / 2]; };
   const ready = () => page.evaluate(() => { const m = (window as any).game.kick.match, p = m.humans[0].player; m.play.pass = null; p.act = p.order = null; p.place(0, 24, Math.PI); m.world.resetBall(new m.ball.constructor(0, 0.11, 23.4)); m.world.launch(new m.ball.constructor(), new m.ball.constructor()); });

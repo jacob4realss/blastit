@@ -21,7 +21,7 @@
 | Throw-ins, goal kicks, corners, free kicks | Done | `setup.ts` | unit, e2e, screenshots |
 | Penalties in a match, played in the shootout scene, the only place with the ring | Done | `game.ts` | e2e |
 | Draw: end, or go to a shootout. No extra time | Done | `game.ts` | e2e |
-| Cameras: Broadcast, Tactical, Dynamic, End to end, Player | Done | `cameras/broadcast.ts` | screenshots |
+| Cameras: Broadcast, Close, Tactical, End to end, Player. The picture tilts up for a high ball and down for the near touchline; a mark shows where a high ball lands | Done | `cameras/broadcast.ts`, `rendering/squad.ts` | ball out of the picture in at most 0.1% of samples in any of four matches (up to 4.9% before), screenshots |
 | Scoreboard, player cards, radar, half-time sheet, statistics, ratings | Done | `ui/matchHud.ts` | unit, e2e, screenshots |
 | Celebrations and goal replays from three angles, skippable | Done | `kickoff.ts`, `replay/tape.ts` | e2e, screenshots |
 | Two people on one screen; pause when a controller goes | Done with emulated pad and keyboard | `controls/devices.ts` | e2e |

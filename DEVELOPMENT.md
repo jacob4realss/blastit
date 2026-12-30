@@ -5,7 +5,7 @@ The rows below are the shootout and what both games share. The eleven-a-side mat
 
 | Area | State | Checked by |
 |---|---|---|
-| **Kick Off**: eleven a side, two 90-second halves, training drills | done | unit and browser tests, 88 whole simulated matches, screenshots |
+| **Kick Off**: eleven a side, two 90-second halves, training drills | done | unit and browser tests, 92 whole simulated matches, screenshots |
 | **Match overhaul**: recorded strides, new bodies, dribbling by touches, contact, off-ball play, keeper sets and close saves, landscape phone layout, new turf, automatic quality | done; football actions are posed by code | film strips against the old build, numbers in [docs/KICKOFF.md](docs/KICKOFF.md) |
 | Ball flight, drag, Magnus, posts, line calls | done | unit tests |
 | Net with shear, bending and friction that holds the ball | done | 80 random shots, none escape; chip against power test |
