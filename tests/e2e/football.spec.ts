@@ -35,7 +35,7 @@ test('the whole way by controller: menus, kick-off, passing, pause, camera, leav
     await w.run(0.5);
     const on = m.clock.elapsed > (paused[1] as number);
     const view = g.settings.field.view;
-    await w.tap(17);
+    await w.tap(8);
     const next = g.settings.field.view;
     await w.tap(9);
     g.endFootball();

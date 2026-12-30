@@ -78,12 +78,16 @@ Goals between equal teams do not rise with the level, because defenders and goal
 
 `person.ts good`: sees the screen 0.2 s late, runs into space, passes to whoever is free, shoots inside 21 m.
 
-| Level | Matches | Goals for and against | Shots for and against |
-|---|---|---|---|
-| beginner | 24 | 16–7 | 44–44 |
-| amateur (the default) | 24 | 11–18 | 29–62 |
-| semi-pro | 24 | 9–24 | 36–94 |
-| professional | 16 | 2–13 | 20–49 |
+With the present default controls. While a pass is on its way this player keeps the stick pushed at goal, whatever the ball does.
+
+| Level | Matches | Goals for and against | Shots for and against | Old controls |
+|---|---|---|---|---|
+| beginner | 24 | 18–8 | 39–50 | 16–7 |
+| amateur (the default) | 24 | 10–15 | 32–73 | 11–18 |
+| semi-pro | 24 | 5–23 | 35–90 | 9–24 |
+| professional | 16 | 7–31 | 16–107 | 2–13 |
+
+At professional that habit is punished: with the stick pushed toward the ball instead (`meet`) the same 16 matches end 9–13, and with assisted passes and receivers who run by themselves 4–15.
 
 Weaker teams mark, cover, press and choose worse (`LOOSE` in `football/config.ts`); they run and kick by the same rules. A person who learns to beat a defender should do better than this script. How hard it feels to real people is not known.
 
@@ -95,7 +99,7 @@ The scripted player above, with semi passing. "Runs on" pushes the stick at goal
 |---|---|---|
 | old controls: assisted, runs by itself | runs on | 83% |
 | light help (default) | runs on | 72% |
-| light help (default) | looks | 81% |
+| light help (default) | looks | 83% |
 
 ## Calling the goalkeeper
 
