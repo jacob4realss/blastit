@@ -1,6 +1,8 @@
 import '@fontsource-variable/archivo/wdth.css';
 import './ui/style.css';
 import { Game } from './game';
+import type { Level } from './football/config';
+import { defaultFootball, type Drill } from './football/match';
 import type { Mode } from './gameplay/match';
 import { WEATHERS, type WeatherName } from './rendering/environment';
 
@@ -30,7 +32,14 @@ else {
     .then(() => {
       const mode = query.get('mode') as Mode | null;
       if (mode) game.startMatch({ mode, difficulty: 'professional', home: 0, first: 0, suddenOnly: false, rounds: 5, assist: 0, seed: Number(query.get('seed') ?? 1), replays: !query.has('noreplay'), intro: !query.has('nointro'), shotTiming: query.get('timing') === 'classic' ? 'classic' : game.settings.shotTiming });
-      document.title = query.has('debug') ? 'ready' : 'Eleven Metres';
+      const play = query.get('football');
+      // football=cpu|watch|local, or a drill: free, passing, shooting, freeKicks, corners.
+      if (play) {
+        const drill = ['free', 'passing', 'shooting', 'freeKicks', 'corners'].includes(play) ? (play as Drill) : 'none';
+        const o = defaultFootball({ players: play === 'watch' ? [null, null] : play === 'local' ? [0, 1] : [0, null], drill, seed: Number(query.get('seed') ?? 1), intro: !query.has('nointro'), replays: !query.has('noreplay'), level: (query.get('level') as Level | null) ?? 'professional' });
+        return game.startFootball(o).then(() => void (document.title = 'ready'));
+      }
+      document.title = query.has('debug') ? 'ready' : 'ELEVEN';
     })
     .catch((e: Error) => {
       console.error(e);

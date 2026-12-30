@@ -8,6 +8,8 @@ import type { GoalNet } from '../physics/net';
 import { applyFrames, type Frame } from '../replay/frame';
 import { bakeCrowdAtlas, Crowd } from '../stadium/crowd';
 import { GoalView } from '../stadium/goalView';
+import type { FootballMatch } from '../football/match';
+import { Squad } from './squad';
 import { Pitch } from '../stadium/pitch';
 import { Stadium } from '../stadium/stadium';
 import type { GroundContact } from '../gameplay/penalty';
@@ -37,6 +39,11 @@ export class Stage {
   readonly pipeline: Pipeline;
   readonly ball: Mesh;
   readonly goal: GoalView;
+  /** The goal at the other end, turned to face it. */
+  readonly farGoal: GoalView;
+  readonly squad: Squad;
+  private football = false;
+  private supporters: readonly [Team, Team] = TEAMS;
   readonly ring = new ComposureRingView();
   private readonly stadium: Stadium;
   private pitch!: Pitch;
@@ -62,6 +69,7 @@ export class Stage {
   constructor(
     host: HTMLElement,
     private readonly net: GoalNet,
+    farNet: GoalNet,
     private readonly rigs: Record<string, RigData>,
     private quality: QualityName,
   ) {
@@ -69,10 +77,14 @@ export class Stage {
     this.pipeline = new Pipeline(this.scene, this.camera, q);
     host.append(this.pipeline.renderer.domElement);
     this.goal = new GoalView(net);
+    this.farGoal = new GoalView(farNet);
+    this.farGoal.root.rotation.y = Math.PI;
+    this.farGoal.root.position.z = 105;
+    this.squad = new Squad(rigs);
     this.ball = createBall();
     this.stadium = new Stadium([TEAMS[0].kit.accent, TEAMS[1].kit.accent]);
     this.buildGround();
-    this.scene.add(this.goal.root, this.ball, this.ring.mesh, this.stadium.root);
+    this.scene.add(this.goal.root, this.farGoal.root, this.squad.root, this.ball, this.ring.mesh, this.stadium.root);
 
     // Four corner rigs: two cast shadows, the rest arrive through the baked reflection probe and fills.
     this.key.position.set(-16, 30, 26);
@@ -126,7 +138,7 @@ export class Stage {
 
   private buildCrowd(): void {
     this.crowd?.dispose();
-    const [a, b] = TEAMS;
+    const [a, b] = this.supporters;
     this.crowd = new Crowd(this.stadium.seats, this.atlas, QUALITY[this.quality].crowdDensity, [
       [a.kit.secondary, a.kit.primary, a.kit.accent],
       [b.kit.accent, b.kit.primary, '#c9b9a5'],
@@ -236,6 +248,44 @@ export class Stage {
         push[i++]!.set(_v.x, _v.y - 0.03, _v.z - 0.03, 0.1);
       }
   }
+  /** Players, referee and a crowd in the colours of the two clubs. */
+  async dressSquad(m: FootballMatch, progress: (k: number) => void): Promise<void> {
+    this.supporters = m.options.clubs;
+    this.buildCrowd();
+    await this.squad.setMatch(m, this.quality, progress);
+  }
+  /** Boots and ball flatten the grass nearest the ball. */
+  fieldPush(ball: Vector3): void {
+    const push = this.pitch.push.value;
+    push[0]!.set(ball.x, ball.y - BALL.radius, ball.z, 0.09);
+    for (let i = 1; i < 5; i++) push[i]!.y = -9;
+  }
+
+  /** Everybody on the pitch instead of a taker and a goalkeeper. */
+  setFootball(on: boolean): void {
+    if (!on && this.football && this.supporters !== TEAMS && !this.squad.busy) {
+      this.supporters = TEAMS;
+      this.buildCrowd();
+    }
+    this.football = on;
+    this.squad.root.visible = on;
+    if (on) {
+      this.taker?.root.removeFromParent();
+      this.keeper?.root.removeFromParent();
+      this.ring.mesh.visible = false;
+    } else if (this.taker && this.keeper) this.scene.add(this.taker.root, this.keeper.root);
+  }
+  /** How far away, in metres at a normal lens, players keep their full detail. */
+  get nearRange(): number {
+    return { low: 12, medium: 24, high: 34, ultra: 48 }[this.quality];
+  }
+
+  /** The nets as they are, or as they were filmed. */
+  showNets(near: Float32Array | null, far: Float32Array | null): void {
+    this.goal.update(near);
+    this.farGoal.update(far);
+  }
+
   /** Used while a replay shows moments before the net first moved. */
   get restingNet(): Float32Array {
     return this.net.resting;
@@ -249,21 +299,26 @@ export class Stage {
   resize(w: number, h: number): void {
     this.pipeline.resize(w, h);
     this.goal.setViewport(w, this.pipeline.pixelHeight);
+    this.farGoal.setViewport(w, this.pipeline.pixelHeight);
   }
 
   render(dt: number, focusPoint: Vector3, focus: number, blur: number): void {
     this.time += dt;
     // Shadow frusta follow the action so their resolution is spent where it is seen.
+    const reach = this.football ? 27 : 9;
     for (const l of [this.key, this.key2]) {
       const c = l.shadow.camera;
-      const cx = Math.round(focusPoint.x * 0.5);
-      const cz = Math.round(Math.min(12, Math.max(2, focusPoint.z * 0.8 + 1)));
+      const cx = Math.round(this.football ? focusPoint.x - 3 : focusPoint.x * 0.5);
+      const cz = Math.round(this.football ? focusPoint.z : Math.min(12, Math.max(2, focusPoint.z * 0.8 + 1)));
       const off = l === this.key ? OFF1 : OFF2;
       l.target.position.set(cx, 0, cz);
       l.position.copy(off).add(l.target.position);
-      if (c.right !== 9) {
-        c.left = c.bottom = -9;
-        c.right = c.top = 9;
+      if (c.right !== reach) {
+        c.left = c.bottom = -reach;
+        c.right = c.top = reach;
+        c.far = this.football ? 110 : 70;
+        l.shadow.bias = this.football ? -0.0006 : -0.00025;
+        l.shadow.normalBias = this.football ? 0.05 : 0.018;
         c.updateProjectionMatrix();
       }
     }
@@ -277,7 +332,7 @@ export class Stage {
     const wet = environment.u.uWet.value;
     // Heavy cloud takes a little off the ambient light; a flash fills it for a moment.
     this.scene.environmentIntensity = 0.6 * (1 - 0.18 * environment.u.uCloud.value) + 0.35 * flash;
-    for (const [m, v] of [[this.taker, this.head.taker], [this.keeper, this.head.keeper]] as const) m?.bones[HEAD_CACHE(m)]?.getWorldPosition(v);
+    if (!this.football) for (const [m, v] of [[this.taker, this.head.taker], [this.keeper, this.head.keeper]] as const) m?.bones[HEAD_CACHE(m)]?.getWorldPosition(v);
     if (this.mirror && wet > 0.01) this.mirror.render(this.pipeline.renderer, this.scene, this.camera, [this.pitch.root, this.ring.mesh, this.effects.particles.mesh, ...this.weather.hidden]);
     this.pipeline.render(focus, blur);
   }
@@ -285,6 +340,7 @@ export class Stage {
   dispose(): void {
     this.models.forEach((p) => void p.then((m) => m.dispose()));
     this.ring.dispose();
+    this.squad.dispose();
     for (const o of [this.pitch, this.turf, this.mirror, this.beams, this.weather, this.effects]) o?.dispose();
     this.stadium.dispose();
     this.crowd.dispose();

@@ -166,11 +166,13 @@ export class Stadium {
     });
 
     this.buildBoards(accents);
-    for (const s of [-1, 1]) {
-      const f = new ClothFlag(new Vector3(s * 34, 0, 0), 0.5, 0.36, 1.55, [accents[0], accents[1]], -s);
-      this.flags.push(f);
-      this.root.add(f.root);
-    }
+    for (const s of [-1, 1])
+      for (const z of [0, 105]) {
+        const f = new ClothFlag(new Vector3(s * 34, 0, z), 0.5, 0.36, 1.55, [accents[0], accents[1]], -s);
+        this.flags.push(f);
+        this.root.add(f.root);
+      }
+    this.buildTouchline(accents);
 
     const sky = new Mesh(
       this.own(new SphereGeometry(320, 32, 16)),
@@ -210,6 +212,40 @@ export class Stadium {
     apron.rotation.x = -Math.PI / 2;
     apron.position.set(0, -0.02, 50);
     this.root.add(apron);
+  }
+
+  /** Dugouts for both benches and the way to the dressing rooms, along the far touchline. */
+  private buildTouchline(accents: [string, string]): void {
+    const box = this.own(new BoxGeometry(1, 1, 1));
+    const frame = this.own(new MeshStandardMaterial({ color: 0x23282d, roughness: 0.5, metalness: 0.5 }));
+    const shell = this.own(new MeshStandardMaterial({ color: 0xbfd3dd, roughness: 0.15, metalness: 0, transparent: true, opacity: 0.28, depthWrite: false }));
+    const dark = this.own(new MeshStandardMaterial({ color: 0x06080a, roughness: 1 }));
+    const put = (m: Material, x: number, y: number, z: number, sx: number, sy: number, sz: number, lean = 0) => {
+      const b = new Mesh(box, m);
+      b.position.set(x, y, z);
+      b.scale.set(sx, sy, sz);
+      b.rotation.z = lean;
+      b.castShadow = m !== shell;
+      this.root.add(b);
+    };
+    [40.5, 64.5].forEach((z, i) => {
+      const seat = this.own(new MeshStandardMaterial({ color: new Color(accents[i]).multiplyScalar(0.55), roughness: 0.6 }));
+      put(frame, -37.55, 1.02, z, 0.08, 2.04, 9.2);
+      put(shell, -36.95, 2.03, z, 1.35, 0.05, 9.2, -0.09);
+      put(shell, -36.95, 1.05, z - 4.6, 1.2, 1.9, 0.05);
+      put(shell, -36.95, 1.05, z + 4.6, 1.2, 1.9, 0.05);
+      put(frame, -36.95, 0.05, z, 1.3, 0.1, 9.2);
+      for (let k = 0; k < 8; k++) {
+        const at = z - 3.85 + k * 1.1;
+        put(seat, -37.2, 0.42, at, 0.5, 0.12, 0.62);
+        put(seat, -37.45, 0.8, at, 0.12, 0.75, 0.62);
+        this.yaws.push(Math.PI / 2);
+        this.seats.push({ x: -37.05, y: 0.08, z: at, side: i as 0 | 1 });
+      }
+    });
+    put(dark, -40.2, 1.25, 52.5, 1.9, 2.5, 4);
+    put(frame, -40.1, 2.6, 52.5, 2.2, 0.16, 4.5);
+    for (const s of [-1, 1]) put(frame, -40.1, 1.3, 52.5 + s * 2.15, 2.2, 2.6, 0.18);
   }
 
   /** Seats that stayed empty are real chairs. */

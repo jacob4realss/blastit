@@ -32,7 +32,9 @@ const PITCH_GLSL = /* glsl */ `
 uniform sampler2D uNoise; uniform float uWet;
 ${TURF_MAP_GLSL}
 float sdSeg(vec2 p, vec2 a, vec2 b){ vec2 q=abs(p-(a+b)*0.5)-abs(b-a)*0.5; return max(q.x,q.y); }
-float pitchLines(vec2 p){
+float pitchLines(vec2 w){
+  // Both halves are marked alike.
+  vec2 p=vec2(w.x,52.5-abs(w.y-52.5));
   float x=abs(p.x);
   const float h=0.06;
   float d=sdSeg(vec2(x,p.y),vec2(0.,h),vec2(34.,h))-h;
@@ -46,6 +48,11 @@ float pitchLines(vec2 p){
   float arc=abs(length(p-vec2(0.,11.))-9.09)-h;
   d=min(d,max(arc,16.5-p.y));
   d=min(d,abs(length(p-vec2(0.,52.5))-9.09)-h);
+  d=min(d,length(p-vec2(0.,52.5))-0.115);
+  d=min(d,max(abs(length(vec2(x-34.,p.y))-0.94)-h,max(x-34.,-p.y)));
+  d=min(d,sdSeg(vec2(x,p.y),vec2(24.85,-0.75),vec2(24.85,-0.35))-h);
+  // Technical areas in front of the dugouts, dashed.
+  if(w.x<-34.5&&w.x>-38.){ vec2 q=vec2(w.x,abs(w.y-52.5)-12.); float e=max(max(abs(q.y)-5.5,-35.2-q.x),-1.); float box=min(abs(q.x+35.2),max(abs(abs(q.y)-5.5),q.x+35.2)); box=max(box,abs(q.y)-5.56); d=min(d,max(box-0.04,0.3-abs(fract((w.x+w.y)*0.7)-0.5)*1.4)+e*0.); }
   return d;
 }
 float pitchPaint(vec2 p){
@@ -73,7 +80,8 @@ vec3 turf(vec2 p, vec2 to){
   float speck=texture2D(uNoise,mat2(0.80,0.60,-0.60,0.80)*p*1.37).r*0.5+texture2D(uNoise,mat2(0.42,-0.91,0.91,0.42)*p*2.63).r*0.5; speck=clamp((speck-0.5)*1.7+0.5,0.,1.);
   c*=0.68+0.62*speck*(0.6+0.8*fine);
   // Straw showing where boots go most: goalmouth, spot, the way between.
-  float traffic=exp(-dot(p*vec2(0.34,1.1)-vec2(0.,0.7),p*vec2(0.34,1.1)-vec2(0.,0.7)))*0.6+exp(-dot(p-vec2(0.,11.6),p-vec2(0.,11.6))*0.35)*0.42;
+  vec2 e2=vec2(p.x,52.5-abs(p.y-52.5));
+  float traffic=exp(-dot(e2*vec2(0.34,1.1)-vec2(0.,0.7),e2*vec2(0.34,1.1)-vec2(0.,0.7)))*0.6+exp(-dot(e2-vec2(0.,11.6),e2-vec2(0.,11.6))*0.35)*0.42;
   c=mix(c,vec3(0.128,0.132,0.052)*(0.6+0.7*fine),clamp(traffic*smoothstep(0.4,0.68,mid*0.5+fine*0.55),0.,0.6));
   return c;
 }

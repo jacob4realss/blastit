@@ -2,12 +2,17 @@ import { INPUT } from '../core/config';
 import type { PlayerInput } from '../gameplay/match';
 import { idleInput } from '../gameplay/match';
 import { clamp, lerp } from '../utils/math';
-import { ACTIONS, AXES, DEFAULT_KEYS, DEFAULT_PAD, type Action, type Axis, type KeyMap, type PadMap } from './bindings';
+import { ACTIONS, AXES, DEFAULT_FOOTBALL_KEYS, DEFAULT_FOOTBALL_PAD, DEFAULT_KEYS, DEFAULT_PAD, FOOTBALL_AXES, FOOTBALL_BUTTONS, type Action, type Axis, type FootballAxis, type FootballButton, type FootballKeys, type FootballPad, type KeyMap, type PadMap } from './bindings';
+import type { FootballInput } from '../football/human';
 import { shapeStick, type StickTuning } from './stick';
 
 export interface ControlSettings {
   pad: PadMap;
   keys: [KeyMap, KeyMap];
+  footballPad: FootballPad;
+  footballKeys: [FootballKeys, FootballKeys];
+  /** The first controller belongs to the second player. */
+  swapPads: boolean;
   stick: StickTuning;
   invertY: boolean;
   haptics: boolean;
@@ -16,6 +21,9 @@ export interface ControlSettings {
 export const defaultControls = (): ControlSettings => ({
   pad: { ...DEFAULT_PAD },
   keys: [{ ...DEFAULT_KEYS[0] }, { ...DEFAULT_KEYS[1] }],
+  footballPad: { ...DEFAULT_FOOTBALL_PAD },
+  footballKeys: [{ ...DEFAULT_FOOTBALL_KEYS[0] }, { ...DEFAULT_FOOTBALL_KEYS[1] }],
+  swapPads: false,
   stick: { deadZone: INPUT.deadZone, outer: INPUT.outerDeadZone, curve: INPUT.curve, sensitivity: INPUT.sensitivity },
   invertY: false,
   haptics: true,
@@ -38,6 +46,15 @@ export interface PadInfo {
   standard: boolean;
 }
 
+/** The same two people in eleven-a-side play, with their own button names. */
+class FieldSlot {
+  readonly held = new Set<FootballButton>();
+  readonly axes = new Set<FootballAxis>();
+  readonly edges: { button: FootballButton; down: boolean; t: number }[] = [];
+  /** A flick of the skill stick asked for by an on-screen button: direction and time left, seconds. */
+  flick = { x: 0, y: 0, left: 0 };
+}
+
 class Slot {
   readonly held = new Set<Name>();
   readonly pressed = new Map<Name, number>();
@@ -57,6 +74,7 @@ class Slot {
  */
 export class Devices {
   readonly slots = [new Slot(), new Slot()] as const;
+  readonly field = [new FieldSlot(), new FieldSlot()] as const;
   readonly pads: PadInfo[] = [];
   /** Which pad index drives each player slot; null means keyboard only. */
   readonly assigned: [number | null, number | null] = [null, null];
@@ -111,12 +129,62 @@ export class Devices {
     this.queue.push({ slot: 0, name, down, t });
   }
 
+  touchFootball(button: FootballButton, down: boolean, t: number): void {
+    this.press(0, button, down, t);
+  }
+  touchFlick(x: number, y: number): void {
+    this.field[0].flick = { x, y, left: 0.14 };
+  }
+  private press(slot: number, button: FootballButton, down: boolean, t: number): void {
+    this.field[slot]!.edges.push({ button, down, t });
+  }
+
+  /** Eleven-a-side input for the tick that ends at `t`. `right` and `up` are the picture's directions on the grass. */
+  sampleField(slotIndex: 0 | 1, t: number, dt: number, right: { x: number; z: number }, up: { x: number; z: number }): FootballInput {
+    const s = this.slots[slotIndex];
+    const f = this.field[slotIndex];
+    const edges: { button: FootballButton; down: boolean }[] = [];
+    for (let i = 0; i < f.edges.length; ) {
+      const e = f.edges[i]!;
+      if (e.t > t) {
+        i++;
+        continue;
+      }
+      if (e.down !== f.held.has(e.button)) {
+        edges.push(e);
+        if (e.down) f.held.add(e.button);
+        else f.held.delete(e.button);
+      }
+      f.edges.splice(i, 1);
+    }
+    const a = (n: FootballAxis) => +f.axes.has(n);
+    let x = s.left.x || a('moveRight') - a('moveLeft');
+    let y = (this.settings.invertY ? -s.left.y : s.left.y) || a('moveUp') - a('moveDown');
+    const l = Math.hypot(x, y);
+    if (l > 1) (x /= l), (y /= l);
+    let u = s.right.x || a('skillRight') - a('skillLeft');
+    let v = s.right.y || a('skillUp') - a('skillDown');
+    if (f.flick.left > 0) {
+      f.flick.left -= dt;
+      u = f.flick.x;
+      v = f.flick.y;
+    }
+    return { mx: right.x * x + up.x * y, mz: right.z * x + up.z * y, rx: right.x * u + up.x * v, rz: right.z * u + up.z * v, held: f.held, edges };
+  }
+
   pointerButton(down: boolean, t: number): void {
     if (this.settings.mouse) this.queue.push({ slot: 0, name: 'kick', down, t });
   }
 
   private key(code: string, down: boolean, t: number): boolean {
     let used = false;
+    this.settings.footballKeys.forEach((map, i) => {
+      if (i === 1 && !this.twoPlayers) return;
+      const taken = i === 0 && this.twoPlayers && Object.values(this.settings.footballKeys[1]).includes(code);
+      if (taken) return;
+      for (const n of FOOTBALL_BUTTONS) if (map[n] === code) (used = true), this.press(i, n, down, t);
+      for (const n of FOOTBALL_AXES) if (map[n] === code) (used = true), down ? this.field[i]!.axes.add(n) : this.field[i]!.axes.delete(n);
+    });
     this.settings.keys.forEach((map, i) => {
       if (i === 1 && !this.twoPlayers) {
         // Playing alone, arrow keys are simply a second way to aim.
@@ -141,6 +209,12 @@ export class Devices {
       s.held.clear();
       s.pressed.clear();
     }
+    for (const f of this.field) {
+      f.held.clear();
+      f.axes.clear();
+      f.edges.length = 0;
+      f.flick.left = 0;
+    }
   }
 
   private connect(p: Gamepad): void {
@@ -155,10 +229,12 @@ export class Devices {
     this.releaseAll();
     this.assign();
   }
-  private assign(): void {
+  /** Hand controllers to players again, after a change of settings or number of players. */
+  assign(): void {
     const [a, b] = this.pads;
-    this.assigned[0] = a?.index ?? null;
-    this.assigned[1] = b?.index ?? null;
+    const swap = this.settings.swapPads && this.twoPlayers;
+    this.assigned[swap ? 1 : 0] = a?.index ?? null;
+    this.assigned[swap ? 0 : 1] = b?.index ?? null;
     if (a) this.lastDevice = 'pad';
     this.onPadChange?.();
   }
@@ -191,6 +267,7 @@ export class Devices {
         }
         if (slot < 0) return;
         for (const a of ACTIONS) if (this.settings.pad[a] === i) this.queue.push({ slot, name: a, down, t: stamp });
+        for (const b of FOOTBALL_BUTTONS) if (this.settings.footballPad[b] === i) this.press(slot, b, down, stamp);
       });
       if (slot < 0) continue;
       const s = this.slots[slot as 0 | 1];

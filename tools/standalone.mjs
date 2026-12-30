@@ -2,7 +2,7 @@
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 const out = process.argv[2] ?? 'release/Eleven.html';
-const MIME = { woff2: 'font/woff2', webp: 'image/webp', glb: 'model/gltf-binary', json: 'application/json' };
+const MIME = { woff2: 'font/woff2', webp: 'image/webp', glb: 'model/gltf-binary', bin: 'application/octet-stream', json: 'application/json' };
 const uri = (f) => `data:${MIME[f.split('.').pop()]};base64,${readFileSync(f).toString('base64')}`;
 let html = readFileSync('dist/index.html', 'utf8');
 const js = html.match(/<script[^>]+src="\.\/(assets\/[^"]+\.js)"[^>]*><\/script>/);

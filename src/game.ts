@@ -10,7 +10,15 @@ import { PHYSICS } from './core/config';
 import { FixedLoop } from './core/fixedLoop';
 import { loadSettings, saveSettings, type Settings } from './core/settings';
 import { targetToStick } from './gameplay/aim';
+import { VIEW_LABEL, VIEWS } from './cameras/broadcast';
+import { idleFootball } from './football/human';
+import type { FootballMatch, FootballOptions } from './football/match';
+import type { Side } from './football/footballer';
+import { KickOff } from './kickoff';
+import { football } from './ui/football';
+import { MatchHud } from './ui/matchHud';
 import { idleInput, Match, type MatchOptions, type MatchState } from './gameplay/match';
+import { penaltyProfile } from './football/squads';
 import { SPOT, type Penalty } from './gameplay/penalty';
 import { TEAMS } from './gameplay/teams';
 import { initPhysics, PhysicsWorld } from './physics/world';
@@ -33,11 +41,15 @@ export class Game {
   readonly menu = new Menu();
   readonly hud = new Hud();
   readonly diagnostics = new Diagnostics();
-  readonly touch = new Touch(this.devices, { pause: () => this.togglePause(), angle: () => this.replayKey('angle') });
+  readonly touch = new Touch(this.devices, { pause: () => this.togglePause(), angle: () => this.replayKey('angle'), skip: () => this.kick?.skip() });
+  readonly matchHud = new MatchHud();
+  /** Eleven a side, when that is being played. `match` is then only set during a penalty in it. */
+  kick: KickOff | null = null;
+  private curtain: HTMLElement | null = null;
   match: Match | null = null;
   stage!: Stage;
-  private world!: PhysicsWorld;
-  private rigs!: Record<string, RigData>;
+  world!: PhysicsWorld;
+  rigs!: Record<string, RigData>;
   private director!: Director;
   private readonly loop = new FixedLoop(() => this.tick());
   private readonly recorder = new Recorder();
@@ -65,18 +77,12 @@ export class Game {
   ) {}
 
   async start(): Promise<void> {
-    const bar = document.createElement('div');
-    bar.className = LOADING;
-    bar.innerHTML = '<h1>Eleven Metres</h1><div><i></i></div><p></p>';
-    this.ui.append(this.touch.root, this.hud.root, this.menu.root, this.diagnostics.root, bar);
-    const progress = (k: number, label: string) => {
-      bar.querySelector('i')!.style.transform = `scaleX(${k})`;
-      bar.querySelector('p')!.textContent = label;
-    };
+    this.ui.append(this.touch.root, this.matchHud.root, this.hud.root, this.menu.root, this.diagnostics.root);
+    const progress = (k: number, label: string) => this.loading(k, label);
     progress(0.03, 'Physics');
     [, this.rigs] = await Promise.all([initPhysics(), loadRigs()]);
     this.world = new PhysicsWorld();
-    this.stage = new Stage(this.view, this.world.net, this.rigs, this.settings.quality);
+    this.stage = new Stage(this.view, this.world.net, this.world.farNet, this.rigs, this.settings.quality);
     this.stage.pipeline.dynamic = this.settings.dynamicResolution;
     this.stage.setWeather(this.settings.weather, this.settings.reducedFlashing);
     this.stage.weather.onThunder = (s) => this.audio.thunder(s.delay, s.distance);
@@ -86,18 +92,110 @@ export class Game {
     await this.setIdle(0, 0);
     this.menu.onSound = (k) => this.audio.ui(k);
     this.listen();
-    bar.remove();
+    this.loading(null);
     screens.main(this);
     this.last = performance.now();
     this.stage.pipeline.renderer.setAnimationLoop((t) => this.frame(t));
+  }
+
+  /** Cover the screen while something is prepared; null takes the cover away. */
+  loading(k: number | null, label = ''): void {
+    if (k === null) {
+      this.curtain?.remove();
+      this.curtain = null;
+      return;
+    }
+    if (!this.curtain) {
+      this.curtain = document.createElement('div');
+      this.curtain.className = LOADING;
+      this.curtain.innerHTML = '<h1>ELEVEN</h1><div><i></i></div><p></p>';
+      this.ui.append(this.curtain);
+    }
+    this.curtain.querySelector('i')!.style.transform = `scaleX(${k})`;
+    this.curtain.querySelector('p')!.textContent = label;
+  }
+
+  // --- Eleven a side -------------------------------------------------------------------------------
+
+  async startFootball(o: FootballOptions): Promise<void> {
+    this.menu.close();
+    this.leave();
+    this.loading(0, 'Teams are getting changed');
+    this.devices.releaseAll();
+    this.devices.twoPlayers = o.players[0] !== null && o.players[1] !== null;
+    this.devices.assign();
+    this.casting = 'football';
+    this.hud.root.hidden = true;
+    const k = (this.kick = new KickOff(this, o));
+    await k.start();
+    if (this.kick !== k) return;
+    this.casting = null;
+    this.loading(null);
+  }
+  /** Put away whatever is being played. */
+  private leave(): void {
+    this.kick?.dispose();
+    this.kick = null;
+    this.match = null;
+    this.replay.stop();
+    this.hud.clear();
+    this.hud.root.classList.remove('single');
+    this.hud.root.hidden = false;
+    this.paused = false;
+    this.audio.suspend(false);
+  }
+  endFootball(): void {
+    this.leave();
+    this.hype = 0.1;
+    void this.setIdle(0, 0);
+    screens.main(this);
+  }
+  /** Level at full time: the same two clubs go to the spot. */
+  shootoutFrom(m: FootballMatch): void {
+    const { players, clubs, level } = m.options;
+    const people = players.filter((p) => p !== null).length;
+    const difficulty = level === 'semiPro' ? 'amateur' : level;
+    this.leave();
+    this.startMatch({ mode: people === 2 ? 'local' : people ? 'versus' : 'cpu', difficulty, home: players[0] ?? 0, first: m.options.first, suddenOnly: false, rounds: 5, assist: this.settings.assist, seed: m.options.seed + 1, replays: this.settings.replays, intro: true, shotTiming: this.settings.shotTiming, teams: clubs });
+  }
+
+  /** Fetch the detailed bodies while the players walk to the spot. */
+  async preparePenalty(m: FootballMatch, team: Side): Promise<void> {
+    const taker = m.penaltyTaker(team);
+    const { clubs } = m.options;
+    await Promise.all([this.stage.model(clubs[team], penaltyProfile(taker.info)), this.stage.model(clubs[1 - team]!, penaltyProfile(m.keeperOf((1 - team) as Side).info))]);
+  }
+  /** A penalty in the match is shown and played exactly like one in a shootout. */
+  beginSpot(spot: Match, m: FootballMatch): void {
+    this.stage.setFootball(false);
+    this.stage.ball.scale.setScalar(1);
+    this.devices.releaseAll();
+    this.reticle = spot.options.mode !== 'local';
+    this.match = spot;
+    this.attach(spot);
+    this.hud.root.hidden = false;
+    this.hud.root.classList.add('single');
+    this.casting = 'penalty';
+    const team = m.restart!.team;
+    void this.stage.cast(spot.teams[team], spot.teams[team].takers[0]!, spot.teams[1 - team]!).then(() => this.casting === 'penalty' && (this.casting = null));
+  }
+  private endSpot(): void {
+    this.match = null;
+    this.hud.clear();
+    this.hud.root.classList.remove('single');
+    this.hud.root.hidden = true;
+    this.devices.releaseAll();
+    this.stage.setFootball(true);
+    this.stage.squad.cut();
   }
 
   // --- Setup ---------------------------------------------------------------------------------------
 
   /** Put a taker and the opposing keeper on the pitch with nothing at stake. */
   private async setIdle(team: 0 | 1, taker: number): Promise<void> {
-    const t = TEAMS[team];
-    const k = TEAMS[1 - team]!;
+    const teams = this.match?.teams ?? TEAMS;
+    const t = teams[team];
+    const k = teams[1 - team]!;
     const p = t.takers[taker]!;
     const key = `${p.name}`;
     this.casting = key;
@@ -123,15 +221,21 @@ export class Game {
 
   startMatch(o: MatchOptions): void {
     this.menu.close();
-    this.paused = false;
-    this.replay.stop();
+    this.leave();
     this.devices.releaseAll();
     this.devices.twoPlayers = o.mode === 'local';
+    this.devices.assign();
     // Sharing a screen, a visible reticle would tell the goalkeeper everything.
     this.reticle = o.mode !== 'local';
     const m = (this.match = new Match(o, this.world, this.rigs));
-    this.hud.setMatch(m);
     this.stage.effects.newMatch();
+    this.attach(m);
+    m.begin();
+  }
+
+  /** Listen to a shootout, or to a single penalty of a full match. */
+  private attach(m: Match): void {
+    this.hud.setMatch(m);
     m.replayHandler = () => {
       const last = m.history[m.history.length - 1]!;
       return this.replay.start(last.outcome !== 'missed' || m.shootout.pressure() > 0.7);
@@ -155,7 +259,6 @@ export class Game {
       this.devices.rumble(0, good ? 0.6 : 0.3, 0.8, good ? 420 : 200);
     });
     m.events.on('finished', () => screens.results(this));
-    m.begin();
   }
 
   private onPenalty(m: Match, p: Penalty): void {
@@ -288,6 +391,8 @@ export class Game {
   private tick(): void {
     this.tickTime += PHYSICS.dt * 1000;
     const m = this.match;
+    if (this.casting) return;
+    if (this.kick && !m) return this.kick.tick(this.tickTime);
     const swap = this.prev;
     this.prev = this.cur;
     this.cur = swap;
@@ -299,7 +404,10 @@ export class Game {
       if (!m || m.state === 'PLAYER_SELECTION' || m.state === 'MATCH_INTRO') capture(this.idle, this.cur, false);
       return;
     }
-    m.tick(this.input(0), this.input(1));
+    if (this.kick) {
+      this.kick.match.tick([idleFootball(), idleFootball()], [this.input(0), this.input(1)]);
+      if (!this.kick.match.spot) return this.endSpot();
+    } else m.tick(this.input(0), this.input(1));
     const p = m.penalty!;
     if (m.state === p.state) {
       capture(p, this.cur, false);
@@ -350,7 +458,19 @@ export class Game {
     }
   }
 
+  private drawField(k: KickOff, dt: number): void {
+    k.draw(this.paused ? 0 : dt, this.loop.alpha);
+    const m = k.match;
+    const playing = !this.menu.isOpen && k.ready;
+    this.touch.show(!playing || !m.humans[0] ? (playing && !m.live ? 'fieldSkip' : playing ? 'field' : 'none') : m.live || m.setPiece ? 'field' : 'fieldSkip');
+    if (m.humans[0]) this.touch.attacking(m.humans[0].attacking());
+    document.body.classList.toggle('touching', this.touch.used);
+  }
+
   private draw(dt: number): void {
+    // While bodies are being fetched the last picture stays.
+    if (this.kick && this.casting) return;
+    if (this.kick && !this.match) return this.drawField(this.kick, dt);
     const m = this.match;
     const st = this.stage;
     const p = m?.penalty ?? null;
@@ -464,12 +584,13 @@ export class Game {
   // --- Interface -----------------------------------------------------------------------------------
 
   togglePause(): void {
-    if (!this.match || this.match.state === 'MATCH_FINISHED') return;
+    if (this.kick ? !this.kick.ready || this.kick.match.state === 'MATCH_STATISTICS' : !this.match || this.match.state === 'MATCH_FINISHED') return;
     if (this.paused) this.resume();
     else {
       this.paused = true;
       this.audio.suspend(true);
-      screens.pause(this);
+      if (this.kick) football.pause(this, this.kick);
+      else screens.pause(this);
     }
   }
   resume(): void {
@@ -487,6 +608,14 @@ export class Game {
     this.stage.setQuality(s.quality);
     this.stage.setWeather(s.weather, s.reducedFlashing);
     this.resize();
+  }
+
+  /** Step through the match cameras. */
+  nextView(): void {
+    const f = this.settings.field;
+    f.view = VIEWS[(VIEWS.indexOf(f.view) + 1) % VIEWS.length]!;
+    this.applySettings();
+    this.diagnostics.notice(`${VIEW_LABEL[f.view]} camera`);
   }
 
   private replayKey(k: string): boolean {
@@ -517,6 +646,9 @@ export class Game {
       return;
     }
     if (hit(this.settings.controls.pad.pause)) this.togglePause();
+    else if (this.kick && !this.match && !this.menu.isOpen) {
+      if (hit(8) || hit(17)) this.nextView();
+    }
     else if (this.menu.isOpen) {
       const y = down.has(12) || (p.axes[1] ?? 0) < -0.6 ? -1 : down.has(13) || (p.axes[1] ?? 0) > 0.6 ? 1 : 0;
       const x = down.has(14) || (p.axes[0] ?? 0) < -0.6 ? -1 : down.has(15) || (p.axes[0] ?? 0) > 0.6 ? 1 : 0;
@@ -554,6 +686,7 @@ export class Game {
       if (this.menu.isOpen) return this.menu.key(e);
       if (e.repeat && !this.replay.active) return;
       const map: Record<string, string> = { Comma: 'slower', Period: 'faster', ArrowLeft: 'back', ArrowRight: 'step', KeyV: 'angle', KeyB: 'restart' };
+      if (this.kick && !this.match && e.code === 'KeyV') return this.nextView();
       if (map[e.code] && this.replayKey(map[e.code]!)) return;
       if (e.code === this.settings.controls.keys[0].pause) this.togglePause();
       else if (e.code === this.settings.controls.keys[0].reticle) this.reticle = !this.reticle;
@@ -571,14 +704,19 @@ export class Game {
     });
     addEventListener('pointerup', (e) => this.devices.pointerButton(false, e.timeStamp));
     this.ui.addEventListener('pointerdown', () => void this.audio.unlock());
-    document.addEventListener('visibilitychange', () => document.hidden && this.match && !this.paused && this.togglePause());
+    document.addEventListener('visibilitychange', () => document.hidden && (this.match || this.kick) && !this.paused && this.togglePause());
     this.devices.onPadChange = () => {
       const pad = this.devices.pads[0];
-      this.diagnostics.notice(pad ? `${pad.isSony ? 'PlayStation controller' : 'Controller'} connected` : 'Controller disconnected');
-      if (!pad && this.match && !this.paused && !this.menu.isOpen) this.togglePause();
+      const n = this.devices.pads.length;
+      const fewer = n < this.hadPads;
+      if (n !== this.hadPads) this.diagnostics.notice(fewer ? 'Controller disconnected' : `${pad?.isSony ? 'PlayStation controller' : 'Controller'} connected`);
+      this.hadPads = n;
+      if (fewer && (!pad || this.devices.twoPlayers) && (this.match || this.kick) && !this.paused && !this.menu.isOpen) this.togglePause();
       if (this.menu.screen?.id === 'controller') this.menu.refresh();
     };
   }
+
+  private hadPads = 0;
 
   private resize(): void {
     this.stage.resize(this.view.clientWidth || innerWidth, this.view.clientHeight || innerHeight);

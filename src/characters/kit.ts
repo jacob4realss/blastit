@@ -40,6 +40,81 @@ export function drawEmblem(g: CanvasRenderingContext2D, team: Team, x: number, y
     g.arc(17, -18, 10, 0, Math.PI * 2);
     g.fill();
     g.restore();
+  } else if (team.emblem === 'beacon') {
+    // A lighthouse over two waves, in a round shield.
+    g.beginPath();
+    g.arc(0, 0, 48, 0, Math.PI * 2);
+    g.fillStyle = text;
+    g.fill();
+    g.beginPath();
+    g.arc(0, 0, 42, 0, Math.PI * 2);
+    g.fillStyle = primary;
+    g.fill();
+    g.save();
+    g.clip();
+    g.fillStyle = accent;
+    g.globalAlpha = 0.45;
+    for (const d of [-1, 1]) {
+      g.beginPath();
+      g.moveTo(0, -20);
+      g.lineTo(d * 60, -36);
+      g.lineTo(d * 60, -8);
+      g.fill();
+    }
+    g.globalAlpha = 1;
+    g.beginPath();
+    g.moveTo(-6, -12);
+    g.lineTo(6, -12);
+    g.lineTo(12, 26);
+    g.lineTo(-12, 26);
+    g.fill();
+    g.fillRect(-7, -27, 14, 12);
+    g.beginPath();
+    g.moveTo(-10, -27);
+    g.lineTo(0, -37);
+    g.lineTo(10, -27);
+    g.fill();
+    g.strokeStyle = accent;
+    g.lineWidth = 5;
+    for (const y of [24, 34]) {
+      g.beginPath();
+      g.moveTo(-50, y);
+      for (let x = -50; x < 50; x += 25) g.quadraticCurveTo(x + 12.5, y + (x % 50 ? 8 : -8), x + 25, y);
+      g.stroke();
+    }
+    g.restore();
+  } else if (team.emblem === 'arch') {
+    // A triple arch on a striped shield.
+    const shield = (k: number) => {
+      g.beginPath();
+      g.moveTo(-42 * k, -46 * k);
+      g.lineTo(42 * k, -46 * k);
+      g.lineTo(42 * k, 6 * k);
+      g.quadraticCurveTo(38 * k, 38 * k, 0, 50 * k);
+      g.quadraticCurveTo(-38 * k, 38 * k, -42 * k, 6 * k);
+      g.closePath();
+    };
+    shield(1);
+    g.fillStyle = text;
+    g.fill();
+    shield(0.9);
+    g.fillStyle = primary;
+    g.fill();
+    g.save();
+    g.clip();
+    g.fillStyle = team.kit.secondary;
+    g.fillRect(-50, 20, 100, 40);
+    g.fillStyle = text;
+    g.fillRect(-28, -28, 56, 44);
+    g.fillStyle = primary;
+    for (const x of [-18, 0, 18]) {
+      g.beginPath();
+      g.arc(x, -8, 6.5, Math.PI, 0);
+      g.lineTo(x + 6.5, 16);
+      g.lineTo(x - 6.5, 16);
+      g.fill();
+    }
+    g.restore();
   } else {
     g.beginPath();
     g.moveTo(0, -50);
@@ -131,6 +206,13 @@ export function jerseyTexture(team: Team, kit: KitColors, name: string, number: 
         }
         g.restore();
       }
+    } else if (kit.pattern === 'band') {
+      // One broad stripe down the middle, front and back, edged in white.
+      for (const b of [false, true])
+        for (const [w, col] of [[0.128, kit.accent], [0.104, kit.secondary]] as const) {
+          g.fillStyle = col;
+          g.fillRect(px(0, b) - (w / 2) * sx, 0, w * sx, H);
+        }
     }
     // Collar
     for (const b of [false, true]) {

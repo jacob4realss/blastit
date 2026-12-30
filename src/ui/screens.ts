@@ -6,6 +6,7 @@ import type { Mode } from '../gameplay/match';
 import { TEAMS } from '../gameplay/teams';
 import type { Game } from '../game';
 import { el } from './dom';
+import { football } from './football';
 import type { Item } from './menu';
 
 type G = Game;
@@ -27,11 +28,38 @@ export const screens = {
   main(g: G): void {
     g.menu.open({
       id: 'main',
-      title: 'Eleven Metres',
-      lead: 'One ball, one keeper, one chance.',
+      title: 'ELEVEN',
       items: [
-        ...(Object.keys(MODES) as Exclude<Mode, 'cpu'>[]).map((m, i): Item => ({ type: 'button', label: MODES[m][0], note: MODES[m][1], primary: i === 0, run: () => ((setup.mode = m), screens.setup(g)) })),
+        { type: 'button', label: 'Kick Off', note: 'A full match, eleven a side', primary: true, run: () => football.kickOff(g) },
+        { type: 'button', label: 'Penalty Shootout', note: 'One ball, one keeper, one chance', run: () => screens.shootout(g) },
+        { type: 'button', label: 'Training', note: 'Movement, passing, shooting, set pieces', run: () => football.training(g) },
+        { type: 'button', label: 'Local Multiplayer', note: 'Two people, one screen', run: () => screens.local(g) },
         { type: 'button', label: 'Settings', run: () => screens.settings(g, () => screens.main(g)) },
+      ],
+    });
+  },
+
+  shootout(g: G): void {
+    g.menu.open({
+      id: 'shootout',
+      title: 'Penalty Shootout',
+      lead: 'One ball, one keeper, one chance.',
+      back: () => screens.main(g),
+      items: (Object.keys(MODES) as Exclude<Mode, 'cpu'>[]).map((m, i): Item => ({ type: 'button', label: MODES[m][0], note: MODES[m][1], primary: i === 0, run: () => screens.penalties(g, m) })),
+    });
+  },
+  penalties(g: G, m: Exclude<Mode, 'cpu'>): void {
+    setup.mode = m;
+    screens.setup(g);
+  },
+  local(g: G): void {
+    g.menu.open({
+      id: 'local',
+      title: 'Local Multiplayer',
+      back: () => screens.main(g),
+      items: [
+        { type: 'button', label: 'Kick Off', note: 'Eleven a side, one team each', primary: true, run: () => football.versus(g) },
+        { type: 'button', label: 'Penalty Shootout', note: 'Roles swap every kick', run: () => screens.penalties(g, 'local') },
       ],
     });
   },
@@ -47,7 +75,7 @@ export const screens = {
         { type: 'choice', label: 'Format', options: [{ label: 'Best of five', value: 5 }, { label: 'Best of three', value: 3 }, { label: 'Sudden death', value: 0 }], get: () => (setup.suddenOnly ? 0 : setup.rounds), set: (v: number) => ((setup.suddenOnly = v === 0), (setup.rounds = v || 5)) },
       );
     if (m === 'local') items.push({ type: 'node', node: el('p.note', {}, 'Two controllers, or one keyboard: player one uses WASD and Space, player two the arrow keys and right Shift. Touch controls serve one player only. The reticle starts hidden so nobody can peek; H or D-pad up shows it. The composure ring stays visible and says nothing about direction.') });
-    g.menu.open({ id: 'setup', title: MODES[m][0], lead: MODES[m][1], items, back: () => screens.main(g) });
+    g.menu.open({ id: 'setup', title: MODES[m][0], lead: MODES[m][1], items, back: () => screens.shootout(g) });
   },
 
   settings(g: G, back: () => void): void {
@@ -62,8 +90,10 @@ export const screens = {
       wide: true,
       back,
       items: [
-        { type: 'button', label: 'Controls', note: 'Bindings, dead zones, controller test', run: () => screens.controls(g, here) },
-        { type: 'heading', label: 'Shooting' },
+        { type: 'button', label: 'Penalty controls and sticks', note: 'Bindings, dead zones, controller test', run: () => screens.controls(g, here) },
+        { type: 'button', label: 'Match controls', note: 'Buttons and keys for eleven a side', run: () => football.controls(g, here) },
+        ...football.settings(g),
+        { type: 'heading', label: 'Penalties' },
         { type: 'choice', label: 'Shot timing', options: [{ label: 'Composure Ring', value: 'ring' }, { label: 'Classic Timing', value: 'classic' }], get: () => s.shotTiming, set: (v) => ((s.shotTiming = v), g.match && (g.match.options.shotTiming = v), apply()) },
         { type: 'node', node: el('p.note', {}, 'Composure Ring: press shoot when the ring is green, hold for power. Classic Timing: hold for power, then press again as the boot meets the ball. A change applies from the next penalty.') },
         { type: 'heading', label: 'Picture' },

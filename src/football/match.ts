@@ -564,12 +564,16 @@ export class FootballMatch {
 
   // --- Penalties -----------------------------------------------------------------------------------
 
+  penaltyTaker(team: Side): Footballer {
+    return this.active(team).filter((p) => !p.keeper).sort((a, b) => b.info.attributes.finishing + b.info.attributes.composure - a.info.attributes.finishing - a.info.attributes.composure)[0]!;
+  }
+
   /** Hand the scene to the shootout's penalty: same ring, run-up, keeper and physics, one kick. */
   startPenalty(team: Side): void {
     const { options, world, rigs } = this;
     this.spotTeam = team;
     this.guards.forEach((g) => g.reset());
-    const taker = this.active(team).filter((p) => !p.keeper).sort((a, b) => b.info.attributes.finishing + b.info.attributes.composure - a.info.attributes.finishing - a.info.attributes.composure)[0]!;
+    const taker = this.penaltyTaker(team);
     this.restart!.taker = taker;
     const home = options.players[0] ?? options.players[1] ?? 0;
     const human = this.humans.filter(Boolean).length;

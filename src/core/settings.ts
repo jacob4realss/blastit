@@ -1,5 +1,7 @@
 import type { Volumes } from '../audio/audio';
 import { defaultControls, type ControlSettings } from '../controls/devices';
+import type { View } from '../cameras/broadcast';
+import type { PassHelp } from '../football/human';
 import type { ShotTiming } from './config';
 import type { WeatherName } from '../rendering/environment';
 import type { QualityName } from '../rendering/quality';
@@ -12,7 +14,20 @@ export interface HudToggles {
   scoreboard: boolean;
   hints: boolean;
 }
+export interface FieldSettings {
+  view: View;
+  /** Of the match camera, 1 as designed. */
+  zoom: number;
+  height: number;
+  radar: boolean;
+  radarSize: number;
+  radarOpacity: number;
+  /** Ring over the player the switch button would pick. */
+  nextMarker: boolean;
+  passHelp: PassHelp;
+}
 export interface Settings {
+  field: FieldSettings;
   quality: QualityName;
   dynamicResolution: boolean;
   weather: WeatherName;
@@ -29,6 +44,7 @@ export interface Settings {
 
 const KEY = 'penalty-sim.settings.v1';
 export const defaults = (): Settings => ({
+  field: { view: 'broadcast', zoom: 1, height: 1, radar: true, radarSize: 1, radarOpacity: 0.75, nextMarker: true, passHelp: 'assisted' },
   quality: globalThis.matchMedia?.('(pointer: coarse)').matches ? 'low' : 'high',
   dynamicResolution: true,
   weather: 'dry',
