@@ -43,6 +43,7 @@ export class Stage {
   readonly farGoal: GoalView;
   readonly squad: Squad;
   private football = false;
+  shortSide = 720;
   private supporters: readonly [Team, Team] = TEAMS;
   readonly ring = new ComposureRingView();
   private readonly stadium: Stadium;
@@ -297,6 +298,7 @@ export class Stage {
   }
 
   resize(w: number, h: number): void {
+    this.shortSide = Math.min(w, h);
     this.pipeline.resize(w, h);
     this.goal.setViewport(w, this.pipeline.pixelHeight);
     this.farGoal.setViewport(w, this.pipeline.pixelHeight);

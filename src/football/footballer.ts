@@ -169,7 +169,7 @@ export class Footballer {
         wish *= 0.35;
         grip = 0.45;
       } else if (act.kind === 'kick' || act.kind === 'header' || act.kind === 'throw') {
-        wish = act.t < act.at ? Math.min(wish, Math.max(2.4, this.speed * 0.94)) : wish * 0.75;
+        wish = act.t < act.at ? Math.min(wish, Math.max(2.4, this.speed)) : wish * 0.75;
       } else if (act.kind === 'tackle') wish = Math.min(wish, 3.2);
       if (act.t >= act.dur) this.act = null;
     }

@@ -318,7 +318,8 @@ export class KickOff {
     const t0 = performance.now();
     if (!this.ready) return;
     const f = g.settings.field;
-    this.cam.zoom = f.zoom;
+    // On a small screen the camera comes closer.
+    this.cam.zoom = f.zoom * (st.shortSide < 500 ? 0.86 : 1);
     this.cam.height = f.height;
     const ball = this.shown;
     if (this.clips.length) {

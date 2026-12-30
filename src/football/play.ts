@@ -377,15 +377,17 @@ export class Play {
       const caught = ahead < 0.62;
       if (!caught && drift < 0.7 && aside < 0.35 && along > p.wish * 0.6) return;
     }
-    const pace = clamp((Math.max(speed, p.wish) - 2) / 6, 0, 1);
+    // No further ahead than the legs can follow before the next touch.
+    const soon = Math.min(p.wish, speed + 1.9);
+    const pace = clamp((Math.max(speed, soon) - 2) / 6, 0, 1);
     let gap = pace < 0.5 ? lerp(TOUCH.gap[0]!, TOUCH.gap[1]!, pace * 2) : lerp(TOUCH.gap[1]!, TOUCH.gap[2]!, pace * 2 - 1);
     let lead = run ? lerp(0.42, 0.95, pace * pace) : 0.42;
     if (p.close || p.order || p.shield) {
       gap *= 0.72;
       lead = Math.min(lead, 0.45);
     }
-    const vx = lerp(p.vx, dx * p.wish, 0.55);
-    const vz = lerp(p.vz, dz * p.wish, 0.55);
+    const vx = lerp(p.vx, dx * soon, 0.55);
+    const vz = lerp(p.vz, dz * soon, 0.55);
     const loose = (1.05 - p.skill('dribbling')) * (0.3 + pace * 1.1) * (1 + 0.4 * clamp(2 - m.pressure(p), 0, 2));
     const t = this.v.set((p.x + vx * gap + dx * lead - b.x) / gap, 0, (p.z + vz * gap + dz * lead - b.z) / gap);
     // What the grass and the air will take off on the way.

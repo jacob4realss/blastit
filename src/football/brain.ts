@@ -317,7 +317,7 @@ export class TeamBrain {
     if (!c && !m.world.held && mine) {
       const meant = s?.team === this.team && s.to === p;
       const chase = p === this.chaser && !(s?.team === this.team && s.to && s.to !== p && (this.reach.get(s.to)?.t ?? 9) < mine.t + 0.35);
-      if ((meant || chase) && !m.play.offside.has(p) && !(m.guards[this.team].player.holding)) {
+      if ((meant || chase) && (meant || !m.play.offside.has(p)) && !(m.guards[this.team].player.holding)) {
         const h = m.human(this.team);
         if (!(h && h.player !== p && chase && !meant && this.humanNearer(p))) {
           p.toward(mine.x, mine.z, p.top, 0.05);

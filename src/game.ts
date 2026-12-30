@@ -464,7 +464,7 @@ export class Game {
     const m = k.match;
     const playing = !this.menu.isOpen && k.ready;
     this.touch.show(!playing || !m.humans[0] ? (playing && !m.live ? 'fieldSkip' : playing ? 'field' : 'none') : m.live || m.setPiece ? 'field' : 'fieldSkip');
-    if (m.humans[0]) this.touch.attacking(m.humans[0].attacking());
+    if (m.humans[0]) this.touch.attacking(m.humans[0].attacking()), this.touch.power(m.humans[0].power);
     document.body.classList.toggle('touching', this.touch.used);
   }
 

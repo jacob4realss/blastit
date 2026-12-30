@@ -35,6 +35,7 @@ body { touch-action: none; -webkit-touch-callout: none; -webkit-user-select: non
 .tb.next, .tb.angle { right: calc(124px + var(--r)); bottom: calc(24px + var(--b0)); }
 .tb.pause { right: calc(14px + var(--r)); top: calc(12px + env(safe-area-inset-top, 0px)); min-width: 48px; padding: 0; }
 .touch .pause, .touch[data-mode=shoot] :is(.move, .kick, .finesse, .panenka), .touch[data-mode=keep] .zone, .touch[data-mode=skip] .skip, .touch[data-mode=replay] :is(.skip, .angle), .touch[data-mode=taker] :is(.next, .ok) { display: block; }
+.fb.held { background: linear-gradient(0deg, var(--warn) calc(var(--pw, 0) * 100%), var(--lead) calc(var(--pw, 0) * 100%)); }
 .base.fast { border-color: var(--lead); box-shadow: 0 0 0 6px rgb(95 211 196 / .25); }
 .fb { --c: calc(16px + var(--r)); --d: calc(14px + var(--b0)); width: 74px; height: 74px; min-width: 0; padding: 0; border-radius: 50%; font-size: .88rem; box-shadow: inset 0 0 0 2px rgb(238 242 238 / .35); }
 .fb.cross { right: calc(var(--c) + 66px); bottom: var(--d); }
@@ -105,8 +106,7 @@ body { touch-action: none; -webkit-touch-callout: none; -webkit-user-select: non
 
 /* eleven a side */
 .mhud { position: absolute; inset: 0; --a: #0c7a43; --b: #14245c; }
-.mhud:has(~ .menu.on) > :not(.mboard) { opacity: 0 !important; }
-.mhud:has(~ .menu.on :is([data-screen=results], [data-screen=setup], [data-screen=main])) .mboard { display: none; }
+.mhud:has(~ .menu.on) { visibility: hidden; }
 .mboard { position: absolute; top: calc(clamp(10px, 2.4vh, 26px) + env(safe-area-inset-top, 0px)); left: calc(clamp(12px, 2.4vw, 40px) + env(safe-area-inset-left, 0px)); display: flex; align-items: stretch; border-radius: 6px; overflow: hidden; background: rgb(8 16 26 / .88); font-variant-numeric: tabular-nums; }
 .mboard span { display: flex; align-items: center; gap: 8px; padding: 6px 12px; }
 .mboard canvas { width: 24px; height: 24px; }
@@ -135,7 +135,7 @@ body { touch-action: none; -webkit-touch-callout: none; -webkit-user-select: non
 .notice strong { display: block; font-weight: 740; font-variation-settings: 'wdth' 80; font-size: 1.3rem; line-height: 1.1; }
 .notice span { color: var(--mute); }
 .notice.big { background: none; text-shadow: 0 2px 14px rgb(0 0 0 / .8); top: 64vh; }
-.mhud:is([data-film=film], [data-film=replay], [data-film=spot]) :is(.radar, .pcard) { display: none; }
+.mhud:is([data-film=film], [data-film=replay], [data-film=spot]) :is(.radar, .pcard) { display: none !important; }
 .rep { position: absolute; right: calc(clamp(12px, 2.4vw, 40px) + env(safe-area-inset-right, 0px)); top: calc(clamp(12px, 2.6vh, 28px) + env(safe-area-inset-top, 0px)); font-weight: 760; font-variation-settings: 'wdth' 76; font-size: 1.3rem; padding: 4px 14px; border-radius: 6px; background: rgb(8 16 26 / .8); display: none; }
 [data-film=replay] .rep { display: block; }
 .touching .rep { right: 76px; }
@@ -160,7 +160,7 @@ body { touch-action: none; -webkit-touch-callout: none; -webkit-user-select: non
 /* match overlay */
 .hud { position: absolute; inset: 0; text-shadow: 0 1px 3px rgb(0 0 0 / .5); }
 .hud:has(+ .menu.on) > :not(.board) { opacity: 0 !important; }
-.hud:has(+ .menu.on [data-screen=main]) .board, .hud:has(+ .menu.on [data-screen=setup]) .board, .hud:has(+ .menu.on [data-screen=results]) .board, .hud:has(+ .menu.on [data-screen=settings]) .board, .hud:has(+ .menu.on [data-screen=controls]) .board { display: none; }
+.hud:has(+ .menu.on :is([data-screen=main], [data-screen=kickoff], [data-screen=training], [data-screen=shootout], [data-screen=local])) .board, .hud:has(+ .menu.on [data-screen=setup]) .board, .hud:has(+ .menu.on [data-screen=results]) .board, .hud:has(+ .menu.on [data-screen=settings]) .board, .hud:has(+ .menu.on [data-screen=controls]) .board { display: none; }
 .board { position: absolute; top: clamp(12px, 3vh, 30px); left: 50%; translate: -50% 0; display: grid; grid-template-columns: 1fr 1fr; background: rgb(8 16 26 / .82); border-radius: 7px; overflow: hidden; text-shadow: none; }
 .team { display: flex; align-items: center; gap: 13px; padding: 8px 14px; }
 .team.a { border-left: 4px solid var(--a); }

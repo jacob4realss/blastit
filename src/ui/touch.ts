@@ -80,6 +80,10 @@ export class Touch {
     });
     return [make('cross', 'Pass', 'Contain'), make('circle', 'Shoot', 'Tackle'), make('square', 'Lob', 'Slide'), make('triangle', 'Through', 'Keeper'), make('l1', 'Run', 'Switch'), skill, el('button', { type: 'button', class: 'tb fskip', tabindex: -1, onclick: () => this.on.skip() }, 'Skip')];
   }
+  /** The held button fills up with the strength of the kick. */
+  power(v: number): void {
+    this.root.style.setProperty('--pw', v.toFixed(2));
+  }
   /** Button names follow whether we have the ball. */
   attacking(v: boolean): void {
     for (const l of this.labels) {
