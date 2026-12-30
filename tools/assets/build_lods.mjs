@@ -1,6 +1,6 @@
 // Match-distance versions of the four bodies: every part merged into one mesh with one texture sheet, in two
 // levels of detail. Input: public/assets/characters/*.glb. Output: *_lod.glb next to them:
-// a GLB container (so any host serves it) whose own run table is in the JSON's extras; src/characters/figure.ts reads it.
+// a GLB container whose own run table is in the JSON's extras; src/characters/figure.ts reads it.
 // Run: node tools/assets/build_lods.mjs
 import { readFileSync, writeFileSync } from 'node:fs';
 import { MeshoptSimplifier as S } from 'meshoptimizer';

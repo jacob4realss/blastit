@@ -69,4 +69,5 @@ Distant players use lighter bodies. Computer players take 0.06 ms of each moveme
 - No physical controller, phone or graphics card was available.
 - Animation is procedural, not motion capture; faces do not move. At the closest replay angles this shows.
 - Shootout difficulty has no semi-pro level: a semi-pro draw is settled at amateur.
+- The claude.ai artifact serves model files as downloads: visitors on a public link would get no players. Share `release/Eleven.html` instead, which holds everything.
 - No commentary, music, injuries, extra time or online play.
