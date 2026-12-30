@@ -1,4 +1,5 @@
 import {
+  CanvasTexture,
   DataTexture,
   DataUtils,
   HalfFloatType,
@@ -13,13 +14,15 @@ import {
   type PerspectiveCamera,
   Mesh,
   MeshStandardMaterial,
+  NoColorSpace,
   PlaneGeometry,
+  RepeatWrapping,
   type Texture,
   Vector2,
   Vector3,
   Vector4,
 } from 'three';
-import { fbm, grayTexture, normalTexture } from '../rendering/textures';
+import { canvas, fbm, grayTexture, normalTexture } from '../rendering/textures';
 import type { Quality } from '../rendering/quality';
 import { environment } from '../rendering/environment';
 import type { PlanarReflection } from '../rendering/planarReflection';
@@ -64,25 +67,26 @@ float pitchPaint(vec2 p){
 /** "to" points from the turf to the eye, on the ground plane: mown grass is pale leaning away, dark leaning toward. */
 vec3 turf(vec2 p, vec2 to){
   float band=sin(p.y*3.14159265/5.5);
-  float lean=smoothstep(-0.05,0.05,band)*2.-1.;
+  float soft=0.02+fwidthSafe(p)*0.6;
+  float lean=smoothstep(-soft,soft,band+(texture2D(uNoise,p*0.9).r-0.5)*0.05)*2.-1.;
   float big=texture2D(uNoise,p*0.021).r;
   float mid=texture2D(uNoise,p*0.13+0.37).r;
-  float fine=texture2D(uNoise,p*1.9).r;
-  float sheen=lean*(-to.y)*0.55+lean*0.12;
+  // The stripes are the same grass lying two ways: they show from every side and most along the mower's path.
+  float sheen=lean*(0.30-to.y*0.34);
   vec3 press=turfPress(p);
   sheen=mix(sheen,-dot(press.xy,to)*0.75-0.12,clamp(press.z,0.,1.)*0.85);
-  vec3 c=mix(vec3(0.034,0.110,0.014),vec3(0.056,0.160,0.023),clamp(0.45+sheen,0.,1.3));
-  // Thicker, darker growth in some places, thinner and paler in others.
-  c*=(0.74+0.34*big+0.22*mid)*(1.+lean*(-to.y*0.10+0.03));
-  c=mix(c,c*vec3(1.32,1.08,0.78),smoothstep(0.56,0.78,texture2D(uNoise,p*0.047+0.71).r)*0.55);
-  c=mix(c,c*vec3(0.78,0.92,0.9),smoothstep(0.55,0.75,texture2D(uNoise,p*0.083+0.11).r)*0.5);
-  // Two turned, unrelated scales, so the small pattern never lines up into a grid.
-  float speck=texture2D(uNoise,mat2(0.80,0.60,-0.60,0.80)*p*1.37).r*0.5+texture2D(uNoise,mat2(0.42,-0.91,0.91,0.42)*p*2.63).r*0.5; speck=clamp((speck-0.5)*1.7+0.5,0.,1.);
-  c*=0.68+0.62*speck*(0.6+0.8*fine);
+  vec3 c=mix(vec3(0.040,0.098,0.018),vec3(0.072,0.156,0.029),clamp(0.45+sheen,0.,1.3));
+  // Slightly uneven growth, never blotches.
+  c*=0.86+0.16*big+0.12*mid;
+  // Tufts, seen from the stands as a fine grain running with the mower.
+  c*=0.80+0.40*texture2D(uNoise,p*vec2(0.62,0.34)).r;
+  c=mix(c,c*vec3(1.22,1.06,0.80),smoothstep(0.54,0.80,texture2D(uNoise,p*0.047+0.71).r)*0.4);
+  c=mix(c,c*vec3(0.84,0.94,0.92),smoothstep(0.55,0.78,texture2D(uNoise,p*0.083+0.11).r)*0.35);
   // Straw showing where boots go most: goalmouth, spot, the way between.
   vec2 e2=vec2(p.x,52.5-abs(p.y-52.5));
+  float fine=texture2D(uNoise,p*1.9).r;
   float traffic=exp(-dot(e2*vec2(0.34,1.1)-vec2(0.,0.7),e2*vec2(0.34,1.1)-vec2(0.,0.7)))*0.6+exp(-dot(e2-vec2(0.,11.6),e2-vec2(0.,11.6))*0.35)*0.42;
-  c=mix(c,vec3(0.128,0.132,0.052)*(0.6+0.7*fine),clamp(traffic*smoothstep(0.4,0.68,mid*0.5+fine*0.55),0.,0.6));
+  c=mix(c,vec3(0.138,0.136,0.056)*(0.6+0.7*fine),clamp(traffic*smoothstep(0.4,0.68,mid*0.5+fine*0.55),0.,0.6));
   return c;
 }
 vec3 soil(vec2 p){ float f=texture2D(uNoise,p*3.1).r, g=texture2D(uNoise,p*11.).r; return vec3(0.088,0.058,0.032)*(0.5+0.7*f+0.45*g); }
@@ -124,8 +128,10 @@ export class Pitch {
   private ring = 0;
   private readonly noise: Texture;
   private readonly height: DataTexture;
+  private readonly blades: { map: Texture; normal: Texture };
   private readonly focus = { value: new Vector2(0, 11) };
   private readonly near = { value: new Vector2(0, 11) };
+  private readonly grass: Mesh[] = [];
   private readonly mirrorOn = { value: 0 };
 
   constructor(
@@ -137,19 +143,27 @@ export class Pitch {
     this.noise = grayTexture(512, n.map((v) => (v - 0.5) * 1.9 + 0.5));
     this.noise.anisotropy = 8;
     this.height = bakeHeight();
-    const normal = normalTexture(512, fbm(512, 64, 3, 12), 2.4);
-    const material = new MeshStandardMaterial({ color: 0xffffff, roughness: 0.86, metalness: 0, normalMap: normal, normalScale: new Vector2(0.4, 0.4), envMapIntensity: 0.35 });
+    this.blades = bladeTile(quality.turfMap >= 1024 ? 1024 : 512);
+    const material = new MeshStandardMaterial({ color: 0xffffff, roughness: 0.86, metalness: 0, normalMap: this.blades.normal, normalScale: new Vector2(0.55, 0.55), envMapIntensity: 0.35 });
     material.onBeforeCompile = (s) => {
-      Object.assign(s.uniforms, this.shared(), { uMirror: { value: mirror?.target.texture ?? null }, uMirrorM: mirror?.matrix ?? { value: new Matrix4() }, uMirrorOn: this.mirrorOn, uRings: this.rings, uRain: environment.u.uRain });
+      Object.assign(s.uniforms, this.shared(), { uBlades: { value: this.blades.map }, uMirror: { value: mirror?.target.texture ?? null }, uMirrorM: mirror?.matrix ?? { value: new Matrix4() }, uMirrorOn: this.mirrorOn, uRings: this.rings, uRain: environment.u.uRain });
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vGround;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvGround=(modelMatrix*vec4(position,1.)).xz;');
       s.fragmentShader = s.fragmentShader
-        .replace('#include <common>', `#include <common>\nvarying vec2 vGround;\nfloat fwidthSafe(vec2 p){ return length(fwidth(p))*0.7; }\n${PITCH_GLSL}\n${WATER_GLSL}`)
-        .replace('#include <map_fragment>', 'float bare,paint; vec2 toEye=normalize(cameraPosition.xz-vGround+1e-4);\ndiffuseColor.rgb=surface(vGround,toEye,bare,paint); float pool=puddle(vGround); diffuseColor.rgb*=1.-0.45*pool;')
+        .replace('#include <common>', `#include <common>\nvarying vec2 vGround;\n#define GRAIN ${GRAIN.toFixed(3)}\nuniform sampler2D uBlades;\nfloat fwidthSafe(vec2 p){ return length(fwidth(p))*0.7; }\n${PITCH_GLSL}\n${WATER_GLSL}`)
+        .replace('#include <map_fragment>', `float bare,paint; vec2 toEye=normalize(cameraPosition.xz-vGround+1e-4);
+diffuseColor.rgb=surface(vGround,toEye,bare,paint);
+          { // The blades themselves: how light, how yellow, how deep down.
+            vec3 g1=texture2D(uBlades,vGround*GRAIN).rgb, g2=texture2D(uBlades,mat2(0.31,0.95,-0.95,0.31)*vGround*GRAIN*0.43+0.37).rgb;
+            float light=g1.r*0.62+g2.r*0.38; vec3 tint=mix(vec3(0.90,0.98,0.80),vec3(1.16,1.03,1.10),g1.g);
+            vec3 blades=tint*(0.36+1.28*light);
+            diffuseColor.rgb*=mix(blades,vec3(0.86+0.28*light),max(bare,paint));
+          }
+          float pool=puddle(vGround); diffuseColor.rgb*=1.-0.45*pool;`)
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=mix(roughness-0.1*texture2D(uNoise,vGround*0.05).r,0.75,paint); roughnessFactor=mix(roughnessFactor,0.55,uWet*0.7); roughnessFactor=mix(roughnessFactor,0.06,pool);')
         .replace(
           '#include <normal_fragment_maps>',
           `#include <normal_fragment_maps>
-          normal=normalize(mix(normal,normalize(vNormal),smoothstep(5.,22.,length(vViewPosition))));
+          normal=normalize(mix(normal,normalize(vNormal),smoothstep(6.,26.,length(vViewPosition))));
           { // Holes and scrapes: slope of the recorded damage.
             float e=${(REGION.size / quality.turfMap).toFixed(4)}; vec3 w0=turfWear(vGround), wx=turfWear(vGround+vec2(e,0.)), wz=turfWear(vGround+vec2(0.,e));
             vec2 slope=vec2(wx.g-w0.g,wz.g-w0.g)*1.6+vec2(wx.r-w0.r,wz.r-w0.r)*0.5;
@@ -177,8 +191,9 @@ export class Pitch {
     this.ground = new Mesh(turfGeometry(quality.turfMesh), material);
     this.ground.receiveShadow = true;
     this.root.add(this.ground);
-    if (quality.grassBlades > 0) this.root.add(this.makeBlades(quality.grassBlades, quality.grassRadius * 2, this.focus, 5));
-    if (quality.grassNear > 0) this.root.add(this.makeBlades(quality.grassNear, 4.4, this.near, 6));
+    if (quality.grassBlades > 0) this.grass.push(this.makeBlades(quality.grassBlades, quality.grassRadius * 2, this.focus, 5));
+    if (quality.grassNear > 0) this.grass.push(this.makeBlades(quality.grassNear, 4.4, this.near, 6));
+    this.root.add(...this.grass);
   }
 
   private shared() {
@@ -218,7 +233,7 @@ export class Pitch {
           '#include <begin_vertex>',
           `vec2 cell=mod(aBlade.xy-uFocus,uSize)-uSize*0.5;
            vec2 at=uFocus+cell;
-           float edge=1.-smoothstep(uSize*0.34,uSize*0.5,max(abs(cell.x),abs(cell.y)));
+           float edge=(1.-smoothstep(uSize*0.34,uSize*0.5,max(abs(cell.x),abs(cell.y))))*(1.-smoothstep(9.,17.,distance(cameraPosition.xz,at)+cameraPosition.y*0.6));
            vec3 wear=turfWear(at); vec3 press=turfPress(at);
            float dense=texture2D(uNoise,at*0.13+0.37).r;
            float s1=aBlade.w, s2=fract(s1*57.3), s3=fract(s1*191.7);
@@ -250,6 +265,7 @@ export class Pitch {
     };
     const mesh = new Mesh(g, m);
     mesh.frustumCulled = false;
+    mesh.userData.reach = size;
     mesh.receiveShadow = true;
     return mesh;
   }
@@ -261,6 +277,9 @@ export class Pitch {
 
   update(focus: Vector3, ball: Vector3, camera: PerspectiveCamera): void {
     this.focus.value.set(focus.x, focus.z);
+    // From the stands single blades are smaller than a pixel: the drawn turf takes over and nothing is wasted on them.
+    const far = Math.hypot(camera.position.x - focus.x, camera.position.z - focus.z) + camera.position.y * 0.6;
+    for (const b of this.grass) b.visible = far < 17 + b.userData.reach;
     // The densest grass goes where a low camera is looking, and otherwise round the ball.
     const at = camera.position;
     camera.getWorldDirection(_d);
@@ -280,11 +299,64 @@ export class Pitch {
       (m.material as MeshStandardMaterial).dispose();
     });
     this.noise.dispose();
+    this.blades.map.dispose();
     this.height.dispose();
   }
 }
 
 const _d = new Vector3();
+/** Tiles of drawn grass per metre. */
+const GRAIN = 0.8;
+
+/** Thousands of blades drawn from above, overlapping, the upper ones lighter. Red: light, green: hue, blue: height. */
+function bladeTile(size: number): { map: Texture; normal: Texture } {
+  const rng = new Rng(311);
+  const k = size / 1024;
+  const n = Math.round(30000 * Math.sqrt(k));
+  const c = canvas(size, size, (g) => {
+    g.fillStyle = 'rgb(66,120,20)';
+    g.fillRect(0, 0, size, size);
+    g.lineCap = 'round';
+    for (let i = 0; i < n; i++) {
+      const up = i / n;
+      const x = rng.next() * size;
+      const y = rng.next() * size;
+      // Mostly along the mower's path, some across.
+      const a = Math.PI / 2 + (rng.next() + rng.next() - 1) * 1.9;
+      const l = (10 + 22 * rng.next()) * k;
+      const dx = Math.cos(a) * l;
+      const dy = Math.sin(a) * l;
+      const bend = (rng.next() - 0.5) * l * 0.6;
+      const v = 62 + up * 92 + rng.next() * 62;
+      g.strokeStyle = `rgb(${v | 0},${(rng.next() * 255) | 0},${(30 + up * 200) | 0})`;
+      g.lineWidth = Math.max(0.8, (1.6 + 1.7 * rng.next()) * k);
+      for (const ox of x + Math.abs(dx) + 8 > size ? [0, -size] : x - Math.abs(dx) - 8 < 0 ? [0, size] : [0])
+        for (const oy of y + Math.abs(dy) + 8 > size ? [0, -size] : y - Math.abs(dy) - 8 < 0 ? [0, size] : [0]) {
+          g.beginPath();
+          g.moveTo(x + ox, y + oy);
+          g.quadraticCurveTo(x + ox + dx / 2 - (dy / l) * bend, y + oy + dy / 2 + (dx / l) * bend, x + ox + dx, y + oy + dy);
+          g.stroke();
+        }
+    }
+  });
+  const px = c.getContext('2d')!.getImageData(0, 0, size, size).data;
+  const h = new Float32Array(size * size);
+  let mean = 0;
+  for (let i = 0; i < h.length; i++) (h[i] = px[i * 4 + 2]! / 255), (mean += px[i * 4]!);
+  // Averages to one half, so the lawn keeps its colour where single blades can no longer be seen.
+  mean /= h.length;
+  const g = c.getContext('2d')!;
+  const img = g.getImageData(0, 0, size, size);
+  for (let i = 0; i < img.data.length; i += 4) img.data[i] = Math.min(255, (img.data[i]! * 127.5) / mean);
+  g.putImageData(img, 0, 0);
+  const map = new CanvasTexture(c);
+  map.colorSpace = NoColorSpace;
+  map.wrapS = map.wrapT = RepeatWrapping;
+  map.anisotropy = 16;
+  const normal = normalTexture(size, h, 1.1);
+  normal.anisotropy = 8;
+  return { map, normal };
+}
 
 /** Fine squares where the play is, coarse ones beyond, raised to the same ground the feet are placed on. */
 function turfGeometry(n: number): PlaneGeometry {
@@ -303,7 +375,7 @@ function turfGeometry(n: number): PlaneGeometry {
     const z = spread(0.5 - p.getY(i), REGION.z, -30, 120);
     const inside = Math.min(REGION.size / 2 - Math.abs(x - REGION.x), REGION.size / 2 - Math.abs(z - REGION.z));
     p.setXYZ(i, x, groundHeight(x, z) * Math.min(1, Math.max(0, inside / 0.22)), z);
-    uv.setXY(i, x * 0.9, -z * 0.9);
+    uv.setXY(i, x * GRAIN, -z * GRAIN);
   }
   geo.computeVertexNormals();
   return geo;

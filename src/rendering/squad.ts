@@ -241,6 +241,6 @@ export class Squad {
     this.markers.forEach((m) => (m.geometry.dispose(), (m.material as MeshBasicMaterial).dispose()));
   }
 }
-const _w: MotionWorld = { ball: new Vector3(), ballVel: new Vector3(), time: 0, dive: null, hands: false, live: false, owner: false };
+const _w: MotionWorld = { ball: new Vector3(), ballVel: new Vector3(), time: 0, dive: null, hands: false, live: false, owner: false, meant: false };
 const even = new Proxy({}, { get: () => 75 }) as SquadPlayer['attributes'];
 const blank: SquadPlayer = { id: 'referee', name: '', number: 0, role: 'CM', height: 1.82, weight: 78, build: 'average', foot: 'R', attributes: even, look: { body: 'striker_a', skin: 0.3, hair: 0, hairColour: 1, boots: '#17191d', tape: false } };

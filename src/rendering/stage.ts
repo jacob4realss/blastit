@@ -324,6 +324,7 @@ export class Stage {
       }
     }
     environment.update(this.time, dt);
+    this.effects.shards.root.visible = this.camera.position.distanceTo(focusPoint) < 20;
     this.pitch.update(focusPoint, this.ball.position, this.camera);
     this.turf.update(dt);
     this.stadium.update(this.time, dt);

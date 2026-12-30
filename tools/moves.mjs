@@ -13,7 +13,7 @@ const S = {
   walk: { from: 1, to: 2.1, stick: 't=>[0,-0.14]', side: 1.57, ball: [15, 8] },
   jog: { from: 1.2, to: 1.95, stick: 't=>[0,-0.55]', side: 1.57, ball: [15, 8] },
   sprint: { from: 2.2, to: 2.7, stick: 't=>[0,-1]', hold: "t=>['r2']", side: 1.57, ball: [15, 8] },
-  start: { from: 0.02, to: 0.8, stick: 't=>[0,-1]', hold: "t=>['r2']", side: 1.57, ball: [15, 8] },
+  start: { from: 0.52, to: 1.3, stick: 't=>t<0.5?[0,0]:[0,-1]', hold: "t=>t<0.5?[]:['r2']", side: 1.57, ball: [15, 8] },
   brake: { from: 1.95, to: 2.9, stick: 't=>t<2?[0,-1]:[0,0]', hold: "t=>t<2?['r2']:[]", side: 1.57, ball: [15, 8] },
   turn90: { from: 1.75, to: 2.7, stick: 't=>t<1.8?[0,-1]:[1,0]', side: 0.6, fixed: true, ball: [15, 8] },
   turn180: { from: 1.75, to: 2.9, stick: 't=>t<1.8?[0,-1]:[0,1]', side: 1.57, fixed: true, ball: [15, 8] },
@@ -21,7 +21,7 @@ const S = {
   sprintDribble: { from: 2, to: 3, stick: 't=>[0,-1]', hold: "t=>['r2']", side: 1.2, ball: [0, -0.7] },
   shot: { from: 1.35, to: 2.2, stick: 't=>[0,-0.7]', hold: "t=>t>0.9&&t<1.4?['circle']:[]", side: 1.2, ball: [0, -0.7] },
   pass: { from: 0.95, to: 1.6, stick: 't=>[0,-0.4]', hold: "t=>t>0.8&&t<1?['cross']:[]", side: 1.2, ball: [0, -0.7] },
-  jockey: { from: 1, to: 2.2, stick: 't=>[1,0]', hold: "t=>['l2']", side: 0.2, ball: [6, -9], still: true },
+  jockey: { from: 0.3, to: 1.3, stick: 't=>[1,0]', hold: "t=>['l2']", side: 0.2, ball: [0.2, -5], foe: true, act: '(m,q)=>{m.possession=1;m.carrier=m.teams[1][9]}', actAt: 0.02 },
   tackle: { from: 0.95, to: 1.7, stick: 't=>[0,-0.6]', hold: "t=>t>1&&t<1.1?['circle']:[]", side: 1.2, ball: [0.2, -7], foe: true },
   // `air`: ball thrown in from [dx, y, dz] with velocity [x, y, z]; `act(m, q)` runs once at the time given by `actAt`.
   heel: { from: 1.02, to: 1.55, stick: 't=>[0,-0.35]', act: "(m,q)=>{q.order={type:'pass',power:.3,dx:0,dz:1,target:null,spot:null,aim:null,human:true,life:1}}", actAt: 1, side: 1.4, ball: [0, -0.7] },

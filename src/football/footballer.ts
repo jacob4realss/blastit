@@ -181,7 +181,7 @@ export class Footballer {
 
   private pace(dt: number, v: number): void {
     const kicking = this.act?.kind === 'kick' && this.act.t < this.act.at + 0.4;
-    if (v < STRIDE.still && !kicking) {
+    if (v < STRIDE.still && !kicking && this.wish < 1) {
       this.stepping = false;
       return;
     }

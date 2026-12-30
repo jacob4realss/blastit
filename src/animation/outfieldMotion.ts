@@ -19,6 +19,8 @@ export interface MotionWorld {
   /** Play is going on, and whether this player has the ball. */
   live: boolean;
   owner: boolean;
+  /** A pass on its way to this player. */
+  meant: boolean;
 }
 
 /** One foot between two landings. */
@@ -151,7 +153,12 @@ export class OutfieldMotion {
         f.step = -1;
         f.down = true;
         f.spot = null;
+        placeFoot(this.rig, this.pose.foot[k], k, f.x, 0, f.z, f.yaw, 0);
+        f.from.copy(this.pose.foot[k].pos);
+        f.fromPitch = 0;
       }
+      // Cut to somebody already running: they do not set off again.
+      if (p.stepping && p.speed > 1) this.go = 1;
       this.lastKind = '';
       this.mix.start(0);
     }
@@ -222,6 +229,7 @@ export class OutfieldMotion {
     } else {
       // Ready to receive near the ball; further off weight on both feet and hands loose.
       const near = ramp(30, 9, d);
+      const mine = w.meant || (d < 14 && w.ball.y > 1.2);
       const wait = p.job.kind === 'run' || p.job.kind === 'mark' || p.job.kind === 'set';
       goal[S('ready')] = near * 0.75 + (wait ? 0.2 : 0);
       goal[S('toes')] = near * (wait ? 0.25 : 0.05);
@@ -229,6 +237,7 @@ export class OutfieldMotion {
       goal[S(this.manner.rest)]! += (1 - near) * 0.25;
       goal[S(this.seed % 2 ? 'weary' : 'bent')]! += tired * (1 - near) * 1.6;
       crouch = near * 0.25;
+      if (mine) (goal[S('ready')]! += 0.5), (goal[S('toes')]! += 0.5), (goal[S('relaxed')] = 0), (crouch = 0.6);
     }
     let sum = 0;
     for (let i = 0; i < goal.length; i++) sum += goal[i]!;
@@ -329,7 +338,8 @@ export class OutfieldMotion {
     const af = this.ax * sh + this.az * ch;
     const al = this.ax * ch - this.az * sh;
 
-    const go = p.stepping && (v > 0.25 || kicking);
+    // Passing through a standstill on the way back is not standing.
+    const go = p.stepping && (v > 0.25 || kicking || p.wish > 1);
     if (go !== this.moving) {
       this.moving = go;
       for (const k of SIDES) {
@@ -471,6 +481,15 @@ export class OutfieldMotion {
         out.pos.set(A.x + dx * r[0]! + (dz / L) * aside, low + r[2]! * leg * (0.35 + 0.65 * speedUp) * (r[2]! > 0.25 ? lerp(1, m.heel, run) : 1), A.z + dz * r[0]! - (dx / L) * aside);
         out.pos.y += (A.y - low - h0 * leg) * (1 - q) ** 2 + (_w.y - low - h1 * leg) * q * q;
         out.pos.y = Math.max(out.pos.y, low * 0.8);
+        // When the body turns over a foot, the free leg is drawn in under it instead of swinging out wide.
+        const side = (out.pos.x - this.x) * ch - (out.pos.z - this.z) * sh;
+        const over = Math.abs(side) - (0.3 * leg + Math.abs(vl) * 0.1);
+        if (over > 0) {
+          const pull = Math.sign(side) * over * 0.85 * ramp(0, 0.3, q);
+          out.pos.x -= ch * pull;
+          out.pos.z += sh * pull;
+          out.pos.y = lerp(out.pos.y, Math.min(out.pos.y, low + 0.3), ramp(0, 0.3, q) * clamp(over * 4, 0, 1));
+        }
         out.q.setFromEuler(_e.set(clamp(r[3]! + (f.fromPitch - (f.lift > duty + 0.02 ? r[3]! : f.fromPitch)) * (1 - q) ** 4, -0.6, 2.1), f.yaw + wrap(_v.y - f.yaw) * smooth(q), clamp(r[5]!, -0.35, 0.35), 'YXZ'));
         out.toeBend = clamp(r[6]!, -0.6, 0.2);
         out.pin = 0;
