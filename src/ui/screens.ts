@@ -92,7 +92,7 @@ export const screens = {
       items: [
         { type: 'button', label: 'Penalty controls and sticks', note: 'Bindings, dead zones, controller test', run: () => screens.controls(g, here) },
         { type: 'button', label: 'Match controls', note: 'Buttons and keys for eleven a side', run: () => football.controls(g, here) },
-        ...football.settings(g),
+        ...football.settings(g, here),
         { type: 'heading', label: 'Penalties' },
         { type: 'choice', label: 'Shot timing', options: [{ label: 'Composure Ring', value: 'ring' }, { label: 'Classic Timing', value: 'classic' }], get: () => s.shotTiming, set: (v) => ((s.shotTiming = v), g.match && (g.match.options.shotTiming = v), apply()) },
         { type: 'node', node: el('p.note', {}, 'Composure Ring: press shoot when the ring is green, hold for power. Classic Timing: hold for power, then press again as the boot meets the ball. A change applies from the next penalty.') },

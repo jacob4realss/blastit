@@ -1,9 +1,9 @@
 import { type PerspectiveCamera, Vector3 } from 'three';
-import { clamp, damp, lerp } from '../utils/math';
+import { clamp, damp, Follow, lerp, ramp } from '../utils/math';
 
-export const VIEWS = ['broadcast', 'tactical', 'dynamic', 'endToEnd', 'player'] as const;
+export const VIEWS = ['broadcast', 'close', 'tactical', 'endToEnd', 'player'] as const;
 export type View = (typeof VIEWS)[number];
-export const VIEW_LABEL: Record<View, string> = { broadcast: 'Broadcast', tactical: 'Tactical', dynamic: 'Dynamic', endToEnd: 'End to end', player: 'Player' };
+export const VIEW_LABEL: Record<View, string> = { broadcast: 'Broadcast', close: 'Close broadcast', tactical: 'Tactical wide', endToEnd: 'End to end', player: 'Player' };
 export type ReplayView = 'main' | 'behind' | 'low' | 'scorer';
 export const REPLAY_VIEWS: ReplayView[] = ['main', 'behind', 'low', 'scorer'];
 
@@ -15,21 +15,40 @@ export type Scene =
   | { kind: 'person'; head: Vector3; yaw: number }
   | { kind: 'replay'; view: ReplayView; goalZ: number; head: Vector3 };
 
-/** Height 15..24 m, distance 22..38 m, field of view 35..55 degrees. */
+/** What the operator is following. */
+export interface Action {
+  ball: Vector3;
+  velocity: Vector3;
+  /** Direction along the pitch the team on the ball attacks, 0 when nobody has it. */
+  attack: -1 | 0 | 1;
+  /** Direction of the person's own team, for the view from behind it. */
+  own: number;
+  player: { x: number; z: number } | null;
+}
+
+/** Height 13..19 m, distance 18..28 m, vertical field of view 30..42 degrees. `lead` scales how far it looks ahead. */
 const VIEW: Record<View, { height: number; back: number; fov: number; lead: number }> = {
-  broadcast: { height: 15.5, back: 28, fov: 35, lead: 0.7 },
-  tactical: { height: 24, back: 38, fov: 48, lead: 0.4 },
-  dynamic: { height: 15, back: 25, fov: 38, lead: 1 },
-  endToEnd: { height: 15, back: 24, fov: 46, lead: 0.5 },
-  player: { height: 15, back: 22, fov: 35, lead: 0.5 },
+  broadcast: { height: 14.2, back: 24.5, fov: 32.5, lead: 1 },
+  close: { height: 13, back: 20.5, fov: 31, lead: 0.9 },
+  tactical: { height: 18.5, back: 28, fov: 38, lead: 0.7 },
+  endToEnd: { height: 15, back: 24, fov: 40, lead: 1 },
+  player: { height: 14, back: 22.5, fov: 32.5, lead: 0.6 },
 };
+/** Seconds the picture takes to catch up: the aim first, the dolly after it, the lens last. */
+const EASE = { look: 0.36, dolly: 0.5, lens: 0.9 };
 
 /** The match camera: follows play like an operator on the gantry, cutting only when the scene changes. */
 export class Broadcast {
   private readonly pos = new Vector3(40, 18, 52);
   private readonly look = new Vector3(0, 0, 52);
   private fov = 40;
+  private readonly aim = [new Follow(0), new Follow(0), new Follow(52)];
+  private readonly dolly = [new Follow(40), new Follow(18), new Follow(52)];
+  private readonly lens = new Follow(40);
+  private side = 0;
   private key = '';
+  /** True for the picture that starts a new shot. */
+  jumped = false;
   /** 0.8 close to 1.25 wide. */
   zoom = 1;
   height = 1;
@@ -43,39 +62,70 @@ export class Broadcast {
     this.key = '';
   }
 
-  update(dt: number, s: Scene, ball: Vector3, vel: Vector3, attack: number, player: { x: number; z: number } | null): void {
+  /** Where the operator points during play: the ball, what lies ahead of it and, near a goal, the goal as well. */
+  private follow(dt: number, view: View, a: Action, l: Vector3): number {
+    const v = VIEW[view];
+    const { ball, velocity: vel } = a;
+    const speed = Math.hypot(vel.x, vel.z);
+    // The side on the ball changes with every loose touch, so its weight comes and goes slowly.
+    this.side += (a.attack - this.side) * damp(1.1, dt);
+    // Three metres ahead of a slow attack, eight ahead of a fast one.
+    let ahead = (this.side * 3 + clamp(vel.z * 0.42, -6, 6)) * v.lead;
+    ahead = clamp(ahead, -8, 8);
+    let x = ball.x + clamp(vel.x * 0.18, -3, 3) * v.lead;
+    let z = ball.z + ahead;
+    // A long ball: open up, and lean towards where it will come down.
+    const up = Math.max(0, ball.y - 0.3);
+    const fall = (vel.y + Math.sqrt(vel.y * vel.y + 19.6 * up)) / 9.8;
+    const long = ramp(9, 26, speed * fall) * ramp(0.8, 3, up + Math.max(0, vel.y) * 0.3);
+    if (long > 0) {
+      x = lerp(x, ball.x + vel.x * fall * 0.85, 0.4 * long);
+      z = lerp(z, ball.z + vel.z * fall * 0.85, 0.4 * long);
+    }
+    if (a.player) {
+      const near = view === 'player' ? 0.6 : 0.16 * (1 - ramp(10, 20, Math.hypot(a.player.x - ball.x, a.player.z - ball.z)));
+      x = lerp(x, a.player.x, near);
+      z = lerp(z, a.player.z, near);
+    }
+    // In the last third the goal and its keeper belong in the picture.
+    const goal = ball.z < 52.5 ? 0 : 105;
+    const third = 1 - ramp(17, 33, Math.abs(ball.z - goal));
+    const between = goal + (ball.z - goal) * 0.52;
+    z = lerp(z, goal ? Math.max(z, between) : Math.min(z, between), third * 0.8);
+    x *= 1 - 0.18 * third;
+    l.set(x, 0.5, z);
+    return long;
+  }
+
+  update(dt: number, s: Scene, a: Action): void {
     const p = _p;
     const l = _l;
+    const { ball } = a;
     let fov = 40;
     let rate = 3.2;
     // One shot runs on until the kind of picture changes or somebody calls for a cut.
     const field = s.kind === 'play' || s.kind === 'setPiece';
     const low = s.kind === 'setPiece' && s.low;
-    const key = low ? 'low' : field ? s.view + (s.view === 'endToEnd' ? attack : '') : s.kind === 'replay' ? s.kind + s.view : s.kind;
+    const key = low ? 'low' : field ? s.view + (s.view === 'endToEnd' ? a.own : '') : s.kind === 'replay' ? s.kind + s.view : s.kind;
     const cut = key !== this.key;
     this.key = key;
+    this.jumped = cut;
     switch (s.kind) {
       case 'play':
       case 'setPiece': {
         const v = VIEW[s.view];
-        const back = clamp(v.back * this.zoom, 22, 38);
-        const height = clamp(v.height * this.height, 15, 24);
-        fov = clamp(v.fov * lerp(1, this.zoom, 0.4), 35, 55);
-        // Look a little ahead of the ball, more when it travels fast.
-        const lz = clamp(vel.z * 0.42 * v.lead, -9, 9);
-        const lx = clamp(vel.x * 0.2 * v.lead, -4, 4);
-        let tx = ball.x + lx;
-        let tz = ball.z + lz;
-        if (s.view === 'player' && player) {
-          tx = lerp(player.x, tx, 0.35);
-          tz = lerp(player.z, tz, 0.35);
-        }
+        const back = clamp(v.back * this.zoom, 18, 28);
+        const height = clamp(v.height * this.height, 13, 19);
+        const long = this.follow(dt, s.view, a, l);
+        fov = clamp(v.fov * lerp(1, this.zoom, 0.5) + 6 * long, 30, 42);
         if (s.view === 'endToEnd') {
-          l.set(clamp(tx * 0.75, -22, 22), 0.6, tz + attack * 8);
-          p.set(l.x * 0.8, height, tz - attack * back);
+          l.x = clamp(l.x * 0.75, -22, 22);
+          l.z += a.own * 5;
+          p.set(l.x * 0.8, height, ball.z - a.own * back * 0.9);
         } else {
-          l.set(clamp(tx * 0.72 - 1.5, -21, 16), 0.4, clamp(tz, 13, 92));
-          p.set(l.x + back, height, l.z + (l.z - 52.5) * -0.05);
+          l.x = clamp(l.x * 0.8 - 0.6, -23, 24);
+          l.z = clamp(l.z, 12, 93);
+          p.set(l.x + back, height, l.z);
         }
         if (low && s.kind === 'setPiece') {
           // Behind the ball for a direct free kick.
@@ -88,9 +138,8 @@ export class Broadcast {
           const side = Math.sign(s.box - 52.5);
           l.set(s.x * 0.36, 0.5, s.box - side * 9);
           p.set(l.x * 0.4 + 27, 13.5, s.box - side * 17);
-          fov = 44;
+          fov = 42;
         }
-        rate = s.view === 'dynamic' ? 4.2 : 3;
         break;
       }
       case 'intro': {
@@ -137,15 +186,25 @@ export class Broadcast {
         break;
       }
     }
-    const k = cut ? 1 : damp(rate, dt);
-    this.pos.lerp(p, k);
-    this.look.lerp(l, k);
-    this.fov += (fov - this.fov) * k;
+    if (cut && field) this.side = a.attack;
+    if (field && !cut) {
+      this.look.set(this.aim[0]!.to(l.x, EASE.look, dt), this.aim[1]!.to(l.y, EASE.look, dt), this.aim[2]!.to(l.z, EASE.look, dt));
+      this.pos.set(this.dolly[0]!.to(p.x, EASE.dolly, dt), this.dolly[1]!.to(p.y, EASE.dolly, dt), this.dolly[2]!.to(p.z, EASE.dolly, dt));
+      this.fov = this.lens.to(fov, EASE.lens, dt);
+    } else {
+      const k = cut ? 1 : damp(rate, dt);
+      this.pos.lerp(p, k);
+      this.look.lerp(l, k);
+      this.fov += (fov - this.fov) * k;
+      this.look.toArray(_a).forEach((n, i) => this.aim[i]!.set(n));
+      this.pos.toArray(_a).forEach((n, i) => this.dolly[i]!.set(n));
+      this.lens.set(this.fov);
+    }
     const c = this.camera;
     c.position.copy(this.pos);
     c.lookAt(this.look);
-    // Upright phones see less of the width, so they open up a little, though not all the way.
-    const narrow = Math.max(1, 1.25 / c.aspect);
+    // Anything narrower than 16:10 (an old tablet) opens up until it sees as much of the width.
+    const narrow = Math.max(1, 1.6 / c.aspect);
     const wide = Math.min(62, (Math.atan(Math.tan((this.fov * Math.PI) / 360) * narrow) * 360) / Math.PI);
     if (Math.abs(c.fov - wide) > 0.01) {
       c.fov = wide;
@@ -166,3 +225,4 @@ export class Broadcast {
 }
 const _p = new Vector3();
 const _l = new Vector3();
+const _a: number[] = [];

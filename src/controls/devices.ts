@@ -30,6 +30,8 @@ export const defaultControls = (): ControlSettings => ({
   mouse: true,
 });
 
+const KICKS: ReadonlySet<FootballButton> = new Set(['cross', 'circle', 'square', 'triangle']);
+
 type Name = Action | Axis;
 interface Edge {
   slot: number;
@@ -53,6 +55,7 @@ class FieldSlot {
   readonly edges: { button: FootballButton; down: boolean; t: number }[] = [];
   /** A flick of the skill stick asked for by an on-screen button: direction and time left, seconds. */
   flick = { x: 0, y: 0, left: 0 };
+  shape: FootballInput['shape'] = null;
 }
 
 class Slot {
@@ -79,7 +82,8 @@ export class Devices {
   /** Which pad index drives each player slot; null means keyboard only. */
   readonly assigned: [number | null, number | null] = [null, null];
   settings: ControlSettings;
-  lastDevice: 'pad' | 'keyboard' = 'keyboard';
+  /** What was used last decides which interface is on the screen. */
+  lastDevice: 'pad' | 'keyboard' | 'touch' = 'keyboard';
   /** Mouse aim as a stick deflection, provided by the view because it needs the camera. */
   pointer: { x: number; y: number } | null = null;
   onPadChange: (() => void) | null = null;
@@ -121,8 +125,8 @@ export class Devices {
   }
 
   /** On-screen controls act as player one's controller. */
-  touchStick(side: 'left' | 'right', x: number, y: number): void {
-    const t = this.settings.stick;
+  touchStick(side: 'left' | 'right', x: number, y: number, deadZone = this.settings.stick.deadZone): void {
+    const t = { ...this.settings.stick, deadZone };
     this.slots[0][side] = shapeStick(x, side === 'left' && this.settings.invertY ? y : -y, side === 'left' ? t : { ...t, curve: 1, sensitivity: 1 });
   }
   touchButton(name: Action, down: boolean, t: number): void {
@@ -134,6 +138,9 @@ export class Devices {
   }
   touchFlick(x: number, y: number): void {
     this.field[0].flick = { x, y, left: 0.14 };
+  }
+  touchShape(shape: FootballInput['shape']): void {
+    this.field[0].shape = shape;
   }
   private press(slot: number, button: FootballButton, down: boolean, t: number): void {
     this.field[slot]!.edges.push({ button, down, t });
@@ -169,7 +176,10 @@ export class Devices {
       u = f.flick.x;
       v = f.flick.y;
     }
-    return { mx: right.x * x + up.x * y, mz: right.z * x + up.z * y, rx: right.x * u + up.x * v, rz: right.z * u + up.z * v, held: f.held, edges };
+    const { shape } = f;
+    // It belongs to one press only.
+    if (edges.some((e) => !e.down && KICKS.has(e.button))) f.shape = null;
+    return { shape, mx: right.x * x + up.x * y, mz: right.z * x + up.z * y, rx: right.x * u + up.x * v, rz: right.z * u + up.z * v, held: f.held, edges };
   }
 
   pointerButton(down: boolean, t: number): void {
@@ -214,6 +224,7 @@ export class Devices {
       f.axes.clear();
       f.edges.length = 0;
       f.flick.left = 0;
+      f.shape = null;
     }
   }
 
@@ -277,6 +288,7 @@ export class Devices {
       s.right = shapeStick(p.axes[2] ?? 0, -(p.axes[3] ?? 0), { ...t, curve: 1, sensitivity: 1 });
       s.l2 = p.buttons[6]?.value ?? 0;
       s.r2 = p.buttons[7]?.value ?? 0;
+      if (Math.hypot(s.left.x, s.left.y) > 0.5) this.lastDevice = 'pad';
     }
   }
 

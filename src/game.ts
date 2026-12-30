@@ -28,7 +28,8 @@ import { Recorder, ReplayPlayer } from './replay/recorder';
 import { Hud } from './ui/hud';
 import { Menu } from './ui/menu';
 import { Diagnostics } from './ui/diagnostics';
-import { Touch, type TouchMode } from './ui/touch';
+import { isTouch, Touch, type TouchMode } from './ui/touch';
+import { Landscape } from './ui/landscape';
 import { screens } from './ui/screens';
 
 const LOADING = 'loading';
@@ -41,7 +42,8 @@ export class Game {
   readonly menu = new Menu();
   readonly hud = new Hud();
   readonly diagnostics = new Diagnostics();
-  readonly touch = new Touch(this.devices, { pause: () => this.togglePause(), angle: () => this.replayKey('angle'), skip: () => this.kick?.skip() });
+  readonly landscape = new Landscape(() => this.endFootball());
+  readonly touch = new Touch(this.devices, this.settings.field.touch, { pause: () => this.togglePause(), angle: () => this.replayKey('angle'), skip: () => this.kick?.skip() });
   readonly matchHud = new MatchHud();
   /** Eleven a side, when that is being played. `match` is then only set during a penalty in it. */
   kick: KickOff | null = null;
@@ -77,7 +79,12 @@ export class Game {
   ) {}
 
   async start(): Promise<void> {
-    this.ui.append(this.touch.root, this.matchHud.root, this.hud.root, this.menu.root, this.diagnostics.root);
+    this.ui.append(this.touch.root, this.matchHud.root, this.hud.root, this.menu.root, this.landscape.root, this.diagnostics.root);
+    if (isTouch()) this.devices.lastDevice = 'touch';
+    this.landscape.onChange = (b) => {
+      this.devices.releaseAll();
+      this.audio.suspend(b || this.paused);
+    };
     const progress = (k: number, label: string) => this.loading(k, label);
     progress(0.03, 'Physics');
     [, this.rigs] = await Promise.all([initPhysics(), loadRigs()]);
@@ -126,6 +133,7 @@ export class Game {
     this.devices.assign();
     this.casting = 'football';
     this.hud.root.hidden = true;
+    this.landscape.want(true, isTouch());
     const k = (this.kick = new KickOff(this, o));
     await k.start();
     if (this.kick !== k) return;
@@ -146,6 +154,7 @@ export class Game {
   }
   endFootball(): void {
     this.leave();
+    this.landscape.want(false);
     this.hype = 0.1;
     void this.setIdle(0, 0);
     screens.main(this);
@@ -156,6 +165,7 @@ export class Game {
     const people = players.filter((p) => p !== null).length;
     const difficulty = level === 'semiPro' ? 'amateur' : level;
     this.leave();
+    this.landscape.want(false);
     this.startMatch({ mode: people === 2 ? 'local' : people ? 'versus' : 'cpu', difficulty, home: players[0] ?? 0, first: m.options.first, suddenOnly: false, rounds: 5, assist: this.settings.assist, seed: m.options.seed + 1, replays: this.settings.replays, intro: true, shotTiming: this.settings.shotTiming, teams: clubs });
   }
 
@@ -380,7 +390,7 @@ export class Game {
     this.stage.pipeline.adapt(dt * 1000);
 
     const t0 = performance.now();
-    if (!this.paused && !this.casting) {
+    if (!this.paused && !this.casting && !this.landscape.blocked) {
       // Simulated ticks are laid out so the newest one ends at `now`: input is matched to the right one.
       this.tickTime = now - Math.min(dt, PHYSICS.maxCatchUp) * 1000 - this.loop.alpha * PHYSICS.dt * 1000;
       this.loop.advance(dt);
@@ -388,8 +398,25 @@ export class Game {
     }
     this.simMs = performance.now() - t0;
     if (this.match && this.replay.active === false && this.match.state === 'REPLAY') this.match.replayBusy = false;
+    this.interface();
+    if (this.landscape.blocked) return;
     this.draw(dt);
     this.diagnostics.update(dt, this, this.simMs);
+  }
+
+  /** Touch buttons, or the bare picture with controller prompts: what the settings say, or whatever was used last. */
+  private interface(): void {
+    if (this.touch.field.arranging) {
+      this.touch.used = true;
+      return this.touch.show('field');
+    }
+    const want = this.settings.field.interface;
+    const pads = this.devices.pads.length > 0;
+    // Without a controller a phone would have nothing left to play with.
+    this.touch.used = want === 'touch' || (want === 'pad' ? !pads && isTouch() : this.devices.lastDevice === 'touch');
+    const c = document.body.classList;
+    c.toggle('touching', this.touch.used);
+    c.toggle('bigscreen', !this.touch.used && (want === 'pad' || this.devices.lastDevice === 'pad'));
   }
 
   private tick(): void {
@@ -467,8 +494,7 @@ export class Game {
     const m = k.match;
     const playing = !this.menu.isOpen && k.ready;
     this.touch.show(!playing || !m.humans[0] ? (playing && !m.live ? 'fieldSkip' : playing ? 'field' : 'none') : m.live || m.setPiece ? 'field' : 'fieldSkip');
-    if (m.humans[0]) this.touch.attacking(m.humans[0].attacking()), this.touch.power(m.humans[0].power);
-    document.body.classList.toggle('touching', this.touch.used);
+    if (m.humans[0]) this.touch.field.attacking(m.humans[0].attacking()), this.touch.field.power(m.humans[0].power);
   }
 
   private draw(dt: number): void {
@@ -516,7 +542,6 @@ export class Game {
     const held = this.devices.slots[m?.controller('shooter') === 'p2' ? 1 : 0].held;
     this.hud.update(dt, m && m.state === p?.state ? p : null, { role: this.role(), toggles: this.settings.hud, reticle: this.reticle, finesse: held.has('finesse'), chip: held.has('chip') }, st.camera, this.view.clientWidth, this.view.clientHeight);
     this.touch.show(this.touchMode());
-    document.body.classList.toggle('touching', this.touch.used);
     this.hud.setHints(this.touch.used ? '' : this.hintText());
     this.updatePointer();
   }
@@ -604,6 +629,16 @@ export class Game {
     this.menu.close();
   }
 
+  /** Move the match controls about over whatever is on the screen, then back to the page it was opened from. */
+  arrangeTouch(back: () => void): void {
+    this.menu.close();
+    this.touch.field.arrange(() => {
+      this.applySettings();
+      this.touch.show('none');
+      back();
+    });
+  }
+
   applySettings(): void {
     const s = this.settings;
     saveSettings(s);
@@ -611,6 +646,7 @@ export class Game {
     this.stage.pipeline.dynamic = s.dynamicResolution;
     this.stage.setQuality(s.quality);
     this.stage.setWeather(s.weather, s.reducedFlashing);
+    this.touch.field.apply(s.field.touch);
     this.resize();
   }
 
@@ -696,7 +732,14 @@ export class Game {
       else if (e.code === this.settings.controls.keys[0].reticle) this.reticle = !this.reticle;
     });
     // The last thing touched decides which controls are on screen. iOS only allows sound from a finished tap.
-    addEventListener('pointerdown', (e) => (this.touch.used = e.pointerType === 'touch'), true);
+    addEventListener(
+      'pointerdown',
+      (e) => {
+        if (e.pointerType === 'touch') this.devices.lastDevice = 'touch';
+        else if (this.devices.lastDevice === 'touch') this.devices.lastDevice = 'keyboard';
+      },
+      true,
+    );
     addEventListener('click', () => void this.audio.unlock(), true);
     addEventListener('pointerup', () => void this.audio.unlock(), true);
     this.view.addEventListener('pointermove', (e) => e.pointerType !== 'touch' && Object.assign(this.pointerAt, { x: e.clientX, y: e.clientY, moved: performance.now() }));

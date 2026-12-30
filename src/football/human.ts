@@ -15,6 +15,8 @@ export interface FootballInput {
   held: ReadonlySet<Button>;
   /** Presses and releases since the last tick, in order. */
   edges: readonly { button: Button; down: boolean }[];
+  /** A finger slid while it held a kick: up in the air, round the corner, or hard and low. Pads use L1 and R1 for the same. */
+  shape?: 'lift' | 'bend' | 'drive' | null;
 }
 const NONE: ReadonlySet<Button> = new Set();
 export const idleFootball = (): FootballInput => ({ mx: 0, mz: 0, rx: 0, rz: 0, held: NONE, edges: [] });
@@ -305,9 +307,13 @@ export class Human {
     const { m } = this;
     const p = this.player;
     this.charge = null;
+    const { shape } = i;
+    // A short pass that is lifted is a lob, or a cross from the wing.
+    if (shape === 'lift' && c.button === 'cross') c = { ...c, button: 'square' };
+    const shot = c.button === 'circle';
     const power = clamp(c.t / this.full(c.button), 0.04, 1);
-    const l1 = c.l1 || i.held.has('l1');
-    const r1 = c.r1 || i.held.has('r1');
+    const l1 = c.l1 || i.held.has('l1') || (shape === 'lift' && c.button !== 'square') || (shape === 'drive' && shot);
+    const r1 = c.r1 || i.held.has('r1') || (shape === 'bend' && shot) || shape === 'drive';
     const taking = m.setPiece && m.restart?.taker === p;
     let dx = Math.sin(p.yaw);
     let dz = Math.cos(p.yaw);
@@ -347,7 +353,7 @@ export class Human {
     if (!o.aim && o.type !== 'clear') this.address(p, o);
     p.order = o;
     // Pass and move.
-    if (l1 && c.button === 'cross' && !taking) {
+    if (l1 && c.button === 'cross' && !shape && !taking) {
       p.run = 2;
       m.brains[this.team].send(p);
     }

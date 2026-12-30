@@ -45,7 +45,7 @@ test('the whole way by controller: menus, kick-off, passing, pause, camera, leav
   expect(r.path).toEqual(['ELEVEN', 'Kick Off,Penalty Shootout,Training,Local Multiplayer,Settings', 'Kick Off', 'Player v computer']);
   expect(r.clock).not.toBe('00:00');
   expect(r.drawn).toBe(23); // and the referee
-  expect(r).toMatchObject({ paused: 'Paused', still: true, on: true, views: ['broadcast', 'tactical'], end: 'ELEVEN' });
+  expect(r).toMatchObject({ paused: 'Paused', still: true, on: true, views: ['broadcast', 'close'], end: 'ELEVEN' });
 });
 
 test('a goal is celebrated, replayed and skipped; a penalty is played in the old scene; full time and rematch', async ({ page }) => {

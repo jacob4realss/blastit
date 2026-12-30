@@ -319,7 +319,7 @@ export class KickOff {
     if (!this.ready) return;
     const f = g.settings.field;
     // On a small screen the camera comes closer.
-    this.cam.zoom = f.zoom * (st.shortSide < 500 ? 0.86 : 1);
+    this.cam.zoom = f.zoom * (st.shortSide < 500 ? 0.9 : 1);
     this.cam.height = f.height;
     const ball = this.shown;
     if (this.clips.length) {
@@ -338,16 +338,18 @@ export class KickOff {
       const [near, far] = this.tape.show(this.clipT, bodies.map((b) => b!.motion.rig), ball, this.turn, (i, on) => (bodies[i]!.figure.visible = on));
       st.showNets(near ?? st.restingNet, far ?? st.restingNet);
       const goal = m.goals[m.goals.length - 1]!;
+      this.cam.update(dt, { kind: 'replay', view: c.view, goalZ: m.goalZ(goal.team), head: squad.heads[m.all.indexOf(goal.scorer)]! }, { ball, velocity: _zero, attack: 0, own: 0, player: null });
+      if (this.cam.jumped) squad.cutPicture();
       squad.posed(dt, st.camera, st.pipeline.pixelHeight);
-      this.cam.update(dt, { kind: 'replay', view: c.view, goalZ: m.goalZ(goal.team), head: squad.heads[m.all.indexOf(goal.scorer)]! }, ball, _zero, 0, null);
       squad.mark(false, st.camera);
     } else {
       ball.lerpVectors(this.prev, m.ball, this.prev.distanceToSquared(m.ball) > 4 ? 1 : alpha);
       this.turn.copy(m.world.ballQuat);
       st.showNets(null, null);
       const h = m.humans[0] ?? m.humans[1];
-      const attack = h ? m.dir[h.team] : m.possession !== null ? m.dir[m.possession] : m.dir[0];
-      this.cam.update(dt, this.scene(), ball, m.live ? m.world.ballVel : _zero, attack, h?.player ?? null);
+      const own = h ? m.dir[h.team] : m.possession !== null ? m.dir[m.possession] : m.dir[0];
+      this.cam.update(dt, this.scene(), { ball, velocity: m.live ? m.world.ballVel : _zero, attack: m.live && m.possession !== null ? m.dir[m.possession] : 0, own, player: m.humans[1] ? null : h?.player ?? null });
+      if (this.cam.jumped) squad.cutPicture();
       squad.update(dt, ball, st.camera, st.pipeline.pixelHeight);
       const playing = m.live || m.setPiece;
       squad.mark(playing, st.camera, f.nextMarker);

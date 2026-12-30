@@ -84,7 +84,7 @@ export class MatchHud {
     text(this.clock, c.text);
     text(this.half, m.state === 'HALFTIME' ? 'HT' : m.state === 'FULLTIME' || m.state === 'MATCH_STATISTICS' ? 'FT' : c.added > 0 ? `+${Math.ceil((c.added * 30) / 60)}` : c.half === 1 ? '1st' : '2nd');
     m.stats.forEach((q, i) => text(this.score[i]!, String(q.goals)));
-    // Player one bottom left. Bottom right: player two, or the opponent nearest the ball.
+    // Player one, or whoever is on the ball, bottom left. Player two bottom right.
     const h0 = m.humans[0];
     const h1 = m.humans[1];
     const b = m.ball;
@@ -93,6 +93,8 @@ export class MatchHud {
     const right: Footballer | null = h1?.player ?? (m.carrier?.team === other ? m.carrier : m.nearest(other, b.x, b.z));
     ([[left, h0], [right, h1]] as const).forEach(([p, h], i) => {
       const k = this.cards[i]!;
+      // The other side's card is only worth its place when a second person plays.
+      k.root.hidden = !p || (i === 1 && !h1);
       if (!p) return;
       text(k.num, String(p.info.number));
       text(k.name, p.info.name);
@@ -119,9 +121,9 @@ export class MatchHud {
     const X = (z: number) => W - 6 - (z / PITCH.length) * (W - 12);
     const Y = (x: number) => H / 2 + (x / PITCH.halfWidth) * (H / 2 - 6);
     g.clearRect(0, 0, W, H);
-    g.fillStyle = 'rgba(10,34,20,.72)';
+    g.fillStyle = 'rgba(6,18,14,.34)';
     g.fillRect(0, 0, W, H);
-    g.strokeStyle = 'rgba(238,242,238,.42)';
+    g.strokeStyle = 'rgba(238,242,238,.5)';
     g.lineWidth = 2;
     g.strokeRect(6, 6, W - 12, H - 12);
     g.beginPath();
@@ -139,13 +141,12 @@ export class MatchHud {
     for (const p of m.all) {
       if (p.out) continue;
       const human = m.humans.findIndex((h) => h?.player === p);
-      const kit = m.options.clubs[p.team].kit;
       g.beginPath();
       g.arc(X(p.z), Y(p.x), human >= 0 ? 10 : 7.5, 0, 7);
-      g.fillStyle = p.team ? kit.secondary : '#19b765';
+      g.fillStyle = p.team ? '#4f7bff' : '#19b765';
       g.fill();
       g.lineWidth = human >= 0 ? 4 : 2;
-      g.strokeStyle = human >= 0 ? MARKER[human]! : p.team ? '#2a49b8' : '#ffffff';
+      g.strokeStyle = human >= 0 ? MARKER[human]! : '#ffffff';
       g.stroke();
     }
     g.beginPath();

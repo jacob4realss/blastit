@@ -8,9 +8,11 @@ import { CLUBS } from '../football/squads';
 import type { Game } from '../game';
 import type { KickOff } from '../kickoff';
 import { el } from './dom';
+import { Landscape } from './landscape';
 import { goalList, ratings, statsTable } from './matchHud';
 import type { Item } from './menu';
 import { screens } from './screens';
+import { isTouch } from './touch';
 
 type G = Game;
 type Who = 'cpu' | 'local' | 'watch';
@@ -123,6 +125,7 @@ export const football = {
         ...(drill ? [] : [{ type: 'button', label: 'Match statistics', run: () => football.stats(g, k) } as Item]),
         ...(k.match.humans[1] ? [{ type: 'button', label: 'Player two: team management', run: () => football.manage(g, k, k.match.humans[1]!.team) } as Item] : []),
         { type: 'button', label: 'Settings', run: () => screens.settings(g, () => football.pause(g, k)) },
+        ...(Landscape.supported ? [{ type: 'button', label: 'Full screen', run: () => (document.fullscreenElement ? void document.exitFullscreen() : void g.landscape.enter()) } as Item] : []),
         { type: 'button', label: drill ? 'Leave training' : 'Leave match', run: () => g.endFootball() },
       ],
       back: () => g.resume(),
@@ -185,21 +188,39 @@ export const football = {
     });
   },
 
+  /** The controls on the glass. */
+  touch(g: G, here: () => void): Item[] {
+    const t = g.settings.field.touch;
+    const apply = () => g.applySettings();
+    const share = (v: number) => `${Math.round(v * 100)}%`;
+    return [
+      { type: 'heading', label: 'Touch controls of the match' },
+      { type: 'button', label: 'Arrange the buttons', note: 'Drag every control to where it suits you', run: () => g.arrangeTouch(here) },
+      { type: 'choice', label: 'Joystick', options: [{ label: 'Under the thumb', value: 'floating' }, { label: 'Fixed', value: 'fixed' }], get: () => t.stick, set: (v) => ((t.stick = v), apply()) },
+      { type: 'slider', label: 'Size', min: 0.75, max: 1.4, step: 0.05, get: () => t.size, set: (v) => ((t.size = v), apply()), format: share },
+      { type: 'slider', label: 'Opacity', min: 0.2, max: 1, step: 0.05, get: () => t.opacity, set: (v) => ((t.opacity = v), apply()), format: share },
+      { type: 'slider', label: 'Joystick dead zone', min: 0, max: 0.35, step: 0.01, get: () => t.deadZone, set: (v) => ((t.deadZone = v), apply()), format: share },
+      { type: 'node', node: el('p.note', {}, 'Tap Sprint for a skill move, slide the finger for its direction. Pass: slide up for a lob or cross, down to drive it. Shoot: up chips, sideways bends it, down hits it hard. Through: up lofts it. Without the ball: tap Sprint to tackle, hold Switch to jockey, slide up on Press to send the goalkeeper out.') },
+    ];
+  },
+
   /** Part of the settings page. */
-  settings(g: G): Item[] {
+  settings(g: G, here: () => void): Item[] {
     const f = g.settings.field;
     const apply = () => g.applySettings();
     const share = (v: number) => `${Math.round(v * 100)}%`;
     return [
       { type: 'heading', label: 'Match' },
       { type: 'choice', label: 'Match camera', options: VIEWS.map((v) => ({ label: VIEW_LABEL[v], value: v })), get: () => f.view, set: (v) => ((f.view = v), apply()) },
-      { type: 'slider', label: 'Camera zoom', min: 0.8, max: 1.25, step: 0.05, get: () => f.zoom, set: (v) => ((f.zoom = v), apply()), format: (v) => (v < 0.99 ? 'Closer ' : v > 1.01 ? 'Wider ' : '') + share(v) },
-      { type: 'slider', label: 'Camera height', min: 0.8, max: 1.4, step: 0.05, get: () => f.height, set: (v) => ((f.height = v), apply()), format: share },
+      { type: 'slider', label: 'Camera zoom', min: 0.8, max: 1.15, step: 0.05, get: () => f.zoom, set: (v) => ((f.zoom = v), apply()), format: (v) => (v < 0.99 ? 'Closer ' : v > 1.01 ? 'Wider ' : '') + share(v) },
+      { type: 'slider', label: 'Camera height', min: 0.9, max: 1.35, step: 0.05, get: () => f.height, set: (v) => ((f.height = v), apply()), format: share },
       { type: 'choice', label: 'Passing help', options: [{ label: 'Assisted', value: 'assisted' }, { label: 'Semi', value: 'semi' }, { label: 'Manual', value: 'manual' }], get: () => f.passHelp, set: (v) => ((f.passHelp = v), g.kick && (g.kick.match.options.passHelp = v), apply()) },
+      { type: 'choice', label: 'Interface', note: 'Controller hides the touch buttons and keeps the picture free, for a television', options: [{ label: 'Automatic', value: 'auto' }, { label: 'Touch', value: 'touch' }, { label: 'Controller', value: 'pad' }], get: () => f.interface, set: (v) => ((f.interface = v), apply()) },
       { type: 'choice', label: 'Radar', options: onOff, get: () => f.radar, set: (v) => ((f.radar = v), apply()) },
       { type: 'slider', label: 'Radar size', min: 0.6, max: 1.5, step: 0.1, get: () => f.radarSize, set: (v) => ((f.radarSize = v), apply()), format: share },
       { type: 'slider', label: 'Radar opacity', min: 0.2, max: 1, step: 0.05, get: () => f.radarOpacity, set: (v) => ((f.radarOpacity = v), apply()), format: share },
       { type: 'choice', label: 'Mark next player', options: onOff, get: () => f.nextMarker, set: (v) => ((f.nextMarker = v), apply()) },
+      ...(isTouch() || f.interface === 'touch' ? football.touch(g, here) : []),
     ];
   },
 

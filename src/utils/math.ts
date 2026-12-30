@@ -21,3 +21,22 @@ export const sampleCurve = (samples: readonly number[], t: number): number => {
   const i = Math.min(Math.floor(x), samples.length - 2);
   return lerp(samples[i]!, samples[i + 1]!, x - i);
 };
+/** A value that follows its goal like a critically damped spring: no overshoot, no jolt when the goal jumps. */
+export class Follow {
+  v = 0;
+  constructor(public x: number) {}
+  /** `time` is roughly how long it takes to catch up, seconds. Exact for any step length. */
+  to(goal: number, time: number, dt: number): number {
+    const w = 2 / time;
+    const d = this.x - goal;
+    const e = Math.exp(-w * dt);
+    const k = (this.v + w * d) * dt;
+    this.x = goal + (d + k) * e;
+    this.v = (this.v - w * k) * e;
+    return this.x;
+  }
+  set(x: number): void {
+    this.x = x;
+    this.v = 0;
+  }
+}

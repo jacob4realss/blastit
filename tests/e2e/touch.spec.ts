@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { open } from './harness';
+import { open, plugIn } from './harness';
 
 test.use({ hasTouch: true, isMobile: true, viewport: { width: 740, height: 360 }, deviceScaleFactor: 1 });
 
@@ -95,4 +95,78 @@ test('a phone skips the introduction, moves, passes and shoots in a match', asyn
   await touch('touchEnd', []);
   await run(2, "window.kicks.some((k) => k[0] === 'shot')");
   expect((await page.evaluate(() => (window as any).kicks)).some((k: any) => k[0] === 'shot' && k[1] === 0)).toBe(true);
+});
+
+test('held upright the match waits; sideways it goes on; a controller clears the glass', async ({ page }) => {
+  // A browser that refuses full screen, as an iPhone does.
+  await page.addInitScript(() => { Element.prototype.requestFullscreen = () => Promise.reject(new TypeError('refused')); });
+  await open(page, 'football=cpu&seed=3&nointro');
+  const run = (s: number, until = 'false') => page.evaluate(([t, u]) => (window as any).run(t, new Function(`const g=window.game,m=g.kick.match;return ${u}`)), [s, until] as const);
+  const time = () => page.evaluate(() => (window as any).game.kick.match.time);
+  await run(0.5);
+  await page.setViewportSize({ width: 360, height: 740 });
+  await expect(page.getByRole('alertdialog')).toBeVisible();
+  const t = await time();
+  await run(1);
+  expect(await time()).toBe(t);
+  await page.setViewportSize({ width: 740, height: 360 });
+  await expect(page.getByRole('alertdialog')).toBeHidden();
+  await run(1);
+  expect(await time()).toBeGreaterThan(t + 0.5);
+
+  // Four buttons and a stick, clear of each other and of the edges; together they cover little of the picture.
+  const boxes = await page.evaluate(() => [...document.querySelectorAll('.fbtn')].map((b) => { const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, r: r.width / 2, name: b.textContent }; }));
+  expect(boxes.map((b) => b.name)).toEqual(['Sprint', 'Pass', 'Shoot', 'Through']);
+  for (const [i, a] of boxes.entries()) {
+    expect(a.x + a.r).toBeLessThan(740);
+    expect(a.y + a.r).toBeLessThan(360);
+    expect(a.r).toBeGreaterThan(24);
+    for (const b of boxes.slice(i + 1)) expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThan(a.r + b.r);
+  }
+  expect(boxes.reduce((s, b) => s + Math.PI * b.r * b.r, 0) / (740 * 360)).toBeLessThan(0.07);
+
+  await plugIn(page);
+  await page.evaluate(() => (window as any).press(4));
+  await run(0.1);
+  await expect(page.locator('.fieldpad')).toBeHidden();
+  expect(await page.evaluate(() => document.body.classList.contains('bigscreen'))).toBe(true);
+  await page.locator('#view').tap({ position: { x: 300, y: 100 } });
+  await run(0.1);
+  await expect(page.locator('.fieldpad')).toBeVisible();
+});
+
+test('a finger that slides changes the kick, and the buttons can be moved', async ({ page }) => {
+  await open(page, 'football=free&seed=3');
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', pts: [number, number][]) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
+  const run = (s: number) => page.evaluate((t) => (window as any).run(t), s);
+  await page.evaluate(() => { const w = window as any; const frame = w.game.frame.bind(w.game); w.game.frame = (t: number) => frame(Math.max(t, performance.now())); w.kicks = []; w.game.kick.match.events.on('kick', (k: any) => w.kicks.push(k.type)); });
+  await run(1);
+  const centre = async (name: string): Promise<[number, number]> => { const b = (await page.getByRole('button', { name, exact: true }).boundingBox())!; return [b.x + b.width / 2, b.y + b.height / 2]; };
+  const ready = () => page.evaluate(() => { const m = (window as any).game.kick.match, p = m.humans[0].player; m.play.pass = null; p.act = p.order = null; p.place(0, 24, Math.PI); m.world.resetBall(new m.ball.constructor(0, 0.11, 23.4)); m.world.launch(new m.ball.constructor(), new m.ball.constructor()); });
+  const want: [string, number, string[]][] = [['Shoot', -40, ['chip']], ['Shoot', 0, ['shot']], ['Pass', -40, ['lob', 'cross']], ['Pass', 0, ['pass']]];
+  for (const [name, dy, types] of want) {
+    await ready();
+    await run(0.4);
+    const [x, y] = await centre(name);
+    await page.evaluate(() => ((window as any).kicks.length = 0));
+    await touch('touchStart', [[x, y]]);
+    if (dy) await touch('touchMove', [[x, y + dy]]);
+    await run(0.25);
+    await touch('touchEnd', []);
+    await run(0.9);
+    const kicks: string[] = await page.evaluate(() => (window as any).kicks.filter((k: string) => k !== 'touch' && k !== 'control'));
+    expect(types, `${name} ${dy}: ${kicks}`).toContain(kicks[0]);
+  }
+
+  await page.evaluate(() => { const g = (window as any).game; g.togglePause(); g.arrangeTouch(() => g.resume()); });
+  await run(0.05);
+  const [x, y] = await centre('Shoot');
+  await touch('touchStart', [[x, y]]);
+  await touch('touchMove', [[x - 90, y - 20]]);
+  await touch('touchEnd', []);
+  const [nx, ny] = await centre('Shoot');
+  expect(Math.abs(nx - (x - 90)) + Math.abs(ny - (y - 20))).toBeLessThan(3);
+  await page.getByRole('button', { name: 'Done' }).tap();
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('penalty-sim.settings.v1')!).field.touch.at.shoot[0])).toBeGreaterThan(30);
 });
