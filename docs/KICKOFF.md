@@ -22,7 +22,7 @@
 | Celebrations and goal replays from three angles, skippable | Done | `kickoff.ts`, `replay/tape.ts` | e2e, screenshots |
 | Two people on one screen; pause when a controller goes | Done with emulated pad and keyboard | `controls/devices.ts` | e2e |
 | Touch controls | Done, one player | `ui/touch.ts` | e2e, screenshots |
-| Training: free movement, passing, shooting, free kicks, corners, penalties, goalkeeper | Done | `football/setup.ts`, penalty practice | e2e for free kicks, others run by hand |
+| Training: free movement, passing, shooting, free kicks, corners, penalties, goalkeeper | Done | `football/setup.ts`, penalty practice | unit for every drill, e2e for free kicks |
 | Sound: crowd, kicks, whistle | Runs; not listened to | `audio/` | errors only |
 | Diagnostics (F3) | Done | `ui/diagnostics.ts` | screenshot |
 
