@@ -42,6 +42,8 @@ export interface Order {
   life: number;
   /** Sideways spin, -1 bends to the left, 1 to the right. */
   curl?: number;
+  /** Thrown hard and flat. */
+  flat?: boolean;
 }
 
 /** Where the mind of a computer-controlled player is. */
@@ -105,6 +107,8 @@ export class Footballer {
   /** Run in behind: seconds left. */
   run = 0;
   holding = false;
+  /** Told to let a ball go by. */
+  leave = false;
   readonly tally = { goals: 0, assists: 0, shots: 0, onTarget: 0, passes: 0, completed: 0, tackles: 0, interceptions: 0, saves: 0, fouls: 0, dribbles: 0, lost: 0, distance: 0, conceded: 0 };
 
   constructor(
@@ -175,7 +179,7 @@ export class Footballer {
     this.act = null;
     this.order = null;
     this.face = null;
-    this.holding = this.jockey = this.shield = this.sprint = false;
+    this.holding = this.jockey = this.shield = this.sprint = this.leave = false;
     this.cool = this.touchCool = this.run = 0;
   }
 

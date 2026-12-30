@@ -2,6 +2,7 @@ import { DEFAULT_FOOTBALL_KEYS, DEFAULT_FOOTBALL_PAD, FOOTBALL_AXES, FOOTBALL_BU
 import { VIEW_LABEL, VIEWS } from '../cameras/broadcast';
 import { ATTACKING, DEFENDING, LEVELS, MENTALITY, TACTICS, type Level } from '../football/config';
 import type { Side } from '../football/footballer';
+import { defaultHelp, type PassHelp } from '../football/human';
 import { FORMATION_NAMES, type FormationName } from '../football/formations';
 import { defaultFootball, type Drill, type FootballMatch, type FootballOptions } from '../football/match';
 import { CLUBS } from '../football/squads';
@@ -36,7 +37,7 @@ function options(g: G): FootballOptions {
     seed: n,
     first: form.first === 'toss' ? ((n & 1) as Side) : form.first === 'home' ? 0 : 1,
     addedTime: form.added,
-    passHelp: g.settings.field.passHelp,
+    help: { ...g.settings.field.help },
     buffer: g.settings.field.buffer,
     intro: true,
     replays: g.settings.replays,
@@ -47,6 +48,29 @@ function options(g: G): FootballOptions {
 const start = (g: G, o: FootballOptions) => {
   last = o;
   void g.startFootball(o);
+};
+
+/** A match under way takes a change at once. */
+const helpChanged = (g: G): void => {
+  if (g.kick) Object.assign(g.kick.match.options.help, g.settings.field.help);
+  g.applySettings();
+};
+const LEVEL_OF_HELP = [{ label: 'Assisted', value: 'assisted' }, { label: 'Semi', value: 'semi' }, { label: 'Manual', value: 'manual' }] as const;
+/** All passes at once; every kind can still be set by itself. */
+const passing = (g: G): Item => {
+  const h = g.settings.field.help;
+  const all = () => (h.ground === h.through && h.ground === h.lofted && h.ground === h.lob ? h.ground : 'own');
+  return {
+    type: 'choice',
+    label: 'Passing help',
+    note: 'Assisted finds the team-mate. Semi follows your aim and power. Manual adds nothing.',
+    options: [...LEVEL_OF_HELP, ...(all() === 'own' ? [{ label: 'Your own mix', value: 'own' }] : [])],
+    get: all,
+    set: (v) => {
+      if (v !== 'own') h.ground = h.through = h.lofted = h.lob = v as PassHelp;
+      helpChanged(g);
+    },
+  };
 };
 
 const formationItem = (label: string, get: () => FormationName, set: (f: FormationName) => void): Item => ({ type: 'choice', label, options: FORMATION_NAMES.map((f) => ({ label: f, value: f })), get, set });
@@ -80,7 +104,7 @@ export const football = {
     items.push(
       { type: 'choice', label: 'Added time', options: [{ label: 'None', value: 0 }, { label: 'Up to 3 minutes', value: 6 }], get: () => form.added, set: (v) => (form.added = v) },
       { type: 'choice', label: 'First kick-off', options: [{ label: 'Coin toss', value: 'toss' }, { label: CLUBS[0].name, value: 'home' }, { label: CLUBS[1].name, value: 'away' }], get: () => form.first, set: (v) => (form.first = v) },
-      { type: 'choice', label: 'Passing help', options: [{ label: 'Assisted', value: 'assisted' }, { label: 'Semi', value: 'semi' }, { label: 'Manual', value: 'manual' }], get: () => s.field.passHelp, set: (v) => ((s.field.passHelp = v), g.applySettings()) },
+      passing(g),
       { type: 'choice', label: 'Camera', options: VIEWS.map((v) => ({ label: VIEW_LABEL[v], value: v })), get: () => s.field.view, set: (v) => ((s.field.view = v), g.applySettings()) },
     );
     if (local) {
@@ -201,7 +225,7 @@ export const football = {
       { type: 'slider', label: 'Size', min: 0.75, max: 1.4, step: 0.05, get: () => t.size, set: (v) => ((t.size = v), apply()), format: share },
       { type: 'slider', label: 'Opacity', min: 0.2, max: 1, step: 0.05, get: () => t.opacity, set: (v) => ((t.opacity = v), apply()), format: share },
       { type: 'slider', label: 'Joystick dead zone', min: 0, max: 0.35, step: 0.01, get: () => t.deadZone, set: (v) => ((t.deadZone = v), apply()), format: share },
-      { type: 'node', node: el('p.note', {}, 'Tap Sprint for a skill move, slide the finger for its direction. Pass: slide up for a lob or cross, down to drive it. Shoot: up chips, sideways bends it, down hits it hard. Through: up lofts it. Without the ball: tap Sprint to tackle, hold Switch to jockey, slide up on Press to send the goalkeeper out.') },
+      { type: 'node', node: el('p.note', {}, 'Tap Sprint for a skill move, slide the finger for its direction. Pass: slide up for a lob or cross, down to drive it. Shoot: up chips, sideways bends it, down hits it hard. Through: up lofts it. Run: tap to send a team-mate, slide to say where to. Without the ball: tap Sprint to tackle, hold Switch to jockey. Keeper: hold and the goalkeeper goes for the ball, twice and hold to come out but stay up, slide up to be the goalkeeper yourself.') },
     ];
   },
 
@@ -215,7 +239,7 @@ export const football = {
       { type: 'choice', label: 'Match camera', options: VIEWS.map((v) => ({ label: VIEW_LABEL[v], value: v })), get: () => f.view, set: (v) => ((f.view = v), apply()) },
       { type: 'slider', label: 'Camera zoom', min: 0.8, max: 1.15, step: 0.05, get: () => f.zoom, set: (v) => ((f.zoom = v), apply()), format: (v) => (v < 0.99 ? 'Closer ' : v > 1.01 ? 'Wider ' : '') + share(v) },
       { type: 'slider', label: 'Camera height', min: 0.9, max: 1.35, step: 0.05, get: () => f.height, set: (v) => ((f.height = v), apply()), format: share },
-      { type: 'choice', label: 'Passing help', options: [{ label: 'Assisted', value: 'assisted' }, { label: 'Semi', value: 'semi' }, { label: 'Manual', value: 'manual' }], get: () => f.passHelp, set: (v) => ((f.passHelp = v), g.kick && (g.kick.match.options.passHelp = v), apply()) },
+      { type: 'button', label: 'Passing, receiving and goalkeeper', note: 'How much the game does for you', run: () => football.help(g, here) },
       { type: 'slider', label: 'Early presses', note: 'How long a pass or shot pressed just before the ball arrives is remembered', min: 0.08, max: 0.15, step: 0.01, get: () => f.buffer, set: (v) => ((f.buffer = v), g.kick && (g.kick.match.options.buffer = v), apply()), format: (v) => `${Math.round(v * 1000)} ms` },
       { type: 'choice', label: 'Interface', note: 'Controller hides the touch buttons and keeps the picture free, for a television', options: [{ label: 'Automatic', value: 'auto' }, { label: 'Touch', value: 'touch' }, { label: 'Controller', value: 'pad' }], get: () => f.interface, set: (v) => ((f.interface = v), apply()) },
       { type: 'choice', label: 'Radar', options: onOff, get: () => f.radar, set: (v) => ((f.radar = v), apply()) },
@@ -224,6 +248,37 @@ export const football = {
       { type: 'choice', label: 'Mark next player', options: onOff, get: () => f.nextMarker, set: (v) => ((f.nextMarker = v), apply()) },
       ...(isTouch() || f.interface === 'touch' ? football.touch(g, here) : []),
     ];
+  },
+
+  /** How much the game does by itself. */
+  help(g: G, back: () => void): void {
+    const f = g.settings.field;
+    const h = f.help;
+    const again = () => football.help(g, back);
+    const kind = (label: string, k: 'ground' | 'through' | 'lofted' | 'lob' | 'cross' | 'shot', note?: string): Item => ({ type: 'choice', label, note, options: [...LEVEL_OF_HELP], get: () => h[k], set: (v) => ((h[k] = v), helpChanged(g)) });
+    g.menu.open({
+      id: 'help',
+      title: 'Your control',
+      lead: 'Assisted finds the team-mate you point at. Semi uses your direction and power and rounds them off a little. Manual does exactly what you do.',
+      wide: true,
+      back,
+      items: [
+        { type: 'heading', label: 'Passing and shooting' },
+        kind('Ground pass', 'ground'),
+        kind('Through ball', 'through'),
+        kind('Lofted through ball', 'lofted'),
+        kind('Lob', 'lob'),
+        kind('Cross', 'cross', 'Assisted: power picks near or far post'),
+        kind('Shot', 'shot', 'Semi and manual can also miss the goal'),
+        { type: 'heading', label: 'Your player' },
+        { type: 'choice', label: 'Receiving a pass', note: 'Light: your stick leads, and the run is bent a little to meet the ball', options: [{ label: 'Runs by itself', value: 'full' }, { label: 'Light help', value: 'light' }, { label: 'Only the stick', value: 'none' }], get: () => h.receive, set: (v) => ((h.receive = v), helpChanged(g)) },
+        { type: 'choice', label: 'Automatic player change', note: 'When defending. After a pass you always get the player on the ball.', options: [{ label: 'On', value: 'auto' }, { label: 'Loose balls only', value: 'loose' }, { label: 'Off', value: 'manual' }], get: () => h.switching, set: (v) => ((h.switching = v), helpChanged(g)) },
+        { type: 'heading', label: 'Goalkeeper you steer yourself' },
+        { type: 'choice', label: 'Saves', note: 'Assisted: still dives if you do nothing. Manual: only you dive.', options: [{ label: 'Assisted', value: 'assisted' }, { label: 'Manual', value: 'manual' }], get: () => h.saves, set: (v) => ((h.saves = v), helpChanged(g)) },
+        { type: 'choice', label: 'Camera', options: [{ label: 'Behind the goalkeeper', value: true }, { label: 'Match camera', value: false }], get: () => f.keeperView, set: (v) => ((f.keeperView = v), helpChanged(g)) },
+        { type: 'button', label: 'Restore defaults', run: () => (Object.assign(h, defaultHelp()), (f.keeperView = true), helpChanged(g), again()) },
+      ],
+    });
   },
 
   controls(g: G, back: () => void): void {
@@ -247,7 +302,9 @@ export const football = {
       wide: true,
       back,
       items: [
-        { type: 'node', node: el('p.note', {}, 'Combinations while attacking: R1 + shoot finesse, L1 + shoot chip, L1 + R1 + shoot power shot, R1 + pass driven, L1 + pass and move, L1 + through lofted, R1 + through precise, L1 + lob high cross, R1 + lob driven cross, lob twice low cross. Shoot then pass is a fake shot. L2 + R2 while defending jockeys faster.') },
+        { type: 'node', node: el('p.note', {}, 'Combinations while attacking: R1 + shoot finesse, L1 + shoot chip, L1 + R1 + shoot power shot, R1 + pass driven, L1 + pass and move, L1 + through lofted, L1 + lob high cross, R1 + lob driven cross, lob twice low cross. Shoot then pass is a fake shot. L1 sends a runner, then the right stick says where to. A short press of R1 calls somebody close; held while a pass is coming, it lets the ball run. L3 + R3 locks you to one player: off the ball, pass, through and lob ask for it, shoot tells the player to shoot. L2 + R2 while defending jockeys faster.') },
+        { type: 'node', node: el('p.note', {}, 'Goalkeeper while you defend: hold Triangle and the goalkeeper goes for the ball. Twice and hold: comes out but stays up. Twice quickly: waits in the middle of the area, once more calls it off. Hold R3: far post. R3 + right stick: moves the goalkeeper. Touchpad: you are the goalkeeper. Then the left stick walks, the right stick dives, R1 + right stick is a quick reaction, Circle punches or sticks out a leg, Square grabs, L1 held finds the place, L1 or the touchpad goes back to a player.') },
+        { type: 'node', node: el('p.note', {}, 'Ball in the hands: pass throws, R1 + pass throws hard, shoot or lob kicks it out, R1 + either kicks it low, Triangle puts it down, R1 picks it up again if the laws allow.') },
         { type: 'heading', label: 'Controller' },
         ...FOOTBALL_BUTTONS.map((a): Item => ({
           type: 'bind',

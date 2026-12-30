@@ -99,6 +99,49 @@ export const KICK = {
 /** Seconds a button pressed too early is remembered. */
 export const BUFFER = { min: 0.08, normal: 0.12, max: 0.15 } as const;
 
+/** What the game adds to a person's stick and button, by level of help. */
+export const HELP = {
+  /** Furthest a team-mate may be from the direction of the stick to be the one meant, radians; at a dead ball there is time to look. */
+  cone: { assisted: 0.85, semi: 0.42, manual: 0 },
+  deadBall: { assisted: 1.05, semi: 0.8, manual: 0 },
+  /** Share of the way from the stick's own line, and from the button's own length, to that team-mate. */
+  turn: 0.6,
+  weight: 0.5,
+  /** Lengths of the lightest and hardest kick, metres. */
+  ground: [6, 34],
+  air: [8, 52],
+  /** Light help on receiving: metres per second the run may differ from the stick to meet the ball. */
+  bend: 13,
+  /** Slower than this is waiting for the ball, not running against the stick. */
+  wait: 1.2,
+  /** What waiting a second longer for the ball counts against a place, in the same measure. */
+  early: 5,
+  /** The stick held over from the pass itself says nothing to the receiver for this long, seconds, unless it moves. */
+  carryOver: 0.65,
+} as const;
+
+/** A person's orders to their own goalkeeper, and a goalkeeper steered by hand. */
+export const KEEPER = {
+  /** Two presses within this many seconds are one double press; a press shorter than `tap` is a tap. */
+  twice: 0.32,
+  tap: 0.22,
+  /** Distance kept to the ball when told to close down without going to ground, and where the middle of the area is, metres. */
+  contain: 3.1,
+  centre: 8.5,
+  /** Sideways place for covering the far post. */
+  far: 2.1,
+  /** How far, and how fast, the usual place can be shifted by hand. */
+  shift: { x: 3.2, out: 13, speed: 6 },
+  /** Going down at a ball on the grass: from how far in the area, and how long it takes per metre. */
+  smother: 1.75,
+  dive: 0.15,
+  /** Walking pace of the stick without sprinting, m/s, and with the ball in the hands. */
+  step: 5.6,
+  carry: 5,
+  /** Seconds the ball may be held. */
+  hold: 8,
+} as const;
+
 export const FOUL = { callback: 1.6, wall: 9.15, yellow: 0.62, red: 0.93 } as const;
 
 export type Level = 'beginner' | 'amateur' | 'semiPro' | 'professional' | 'worldClass' | 'elite';

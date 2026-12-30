@@ -84,6 +84,19 @@ export class TeamBrain {
     this.idea.set(p, { x: to?.x ?? p.x * 0.85, z: to?.z ?? clamp(m.zAt(this.team, Math.max(line, m.ahead(this.team, p.z)) + 14), 5, PITCH.length - 5), until: m.time + 2 });
   }
 
+  /** A person playing off the ball asks for it, or for a shot. */
+  give(c: Footballer, to: Footballer, type: 'pass' | 'through' | 'lob'): void {
+    const d = Math.hypot(to.x - c.x, to.z - c.z) || 1;
+    c.order = this.order(type, (to.x - c.x) / d, (to.z - c.z) / d, type === 'lob' ? clamp((d - 14) / 36, 0, 1) : clamp((d - 6) / 26, 0.05, 1), { target: to, life: 1.2 });
+  }
+  shoot(c: Footballer): void {
+    const { m } = this;
+    const gz = m.goalZ(this.team) - c.z;
+    const d = Math.hypot(c.x, gz) || 1;
+    if (d > 38) return;
+    c.order = this.order('shot', -c.x / d, gz / d, clamp(0.4 + d / 60, 0.3, 0.86), { aim: { x: m.rng.pick([-0.85, 0.85]), y: m.rng.range(0.05, 0.6) }, life: 1.2 });
+  }
+
   /** Somebody of this side has just passed: often they do not stand and admire it. */
   passed(p: Footballer, to: Footballer | null): void {
     const { m } = this;
@@ -127,7 +140,8 @@ export class TeamBrain {
       else this.defend();
     }
     for (const p of m.teams[this.team]) {
-      if (p.out || m.controlled(p)) continue;
+      // A goalkeeper in a person's hands still finds the place alone when asked to.
+      if (p.out || (m.controlled(p) && !(p.keeper && m.live && m.carrier !== p && !m.guards[this.team].led.on))) continue;
       if (p.keeper && m.guards[this.team].busy) continue;
       p.think -= dt;
       p.face = null;

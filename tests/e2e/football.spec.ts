@@ -215,3 +215,71 @@ test('a substitute comes on at the next stop, and a draw goes to a shootout', as
   });
   expect(r).toEqual({ waiting: 1, early: true, on: 2, body: 23, title: 'A draw', shootout: [true, 'versus', 'Algiers-Paris'] });
 });
+
+test('the goalkeeper by controller: triangle calls, the touchpad takes over, the camera goes behind, the right stick dives', async ({ page }) => {
+  await open(page, 'football=cpu&seed=3&nointro');
+  await plugIn(page);
+  const read = (u: string) => page.evaluate((u) => new Function(`const g=window.game,m=g.kick.match,h=m.humans[0],k=m.keeperOf(0);return ${u}`)(), u);
+  await page.evaluate(async () => { const w = window as any; await w.tap(4); await w.run(20, () => w.game.kick.match.live); });
+  await page.evaluate(() => {
+    const m = (window as any).game.kick.match;
+    const V = m.ball.constructor;
+    const own = m.zAt(0, 0);
+    const up = own ? -1 : 1;
+    m.all.forEach((p: any, i: number) => p.place(i % 2 ? -30 : 30, own + up * (50 + i), 0));
+    m.play.pass = m.play.shot = null;
+    const f = m.teams[1][9];
+    f.place(3, own + up * 26, up > 0 ? Math.PI : 0);
+    m.keeperOf(0).place(0, own + up * 2, up > 0 ? 0 : Math.PI);
+    m.world.resetBall(new V(3, 0.11, own + up * 25.5));
+    m.world.launch(new V(), new V());
+    m.carrier = m.lastTouch = f;
+    m.possession = 1;
+    m.brains[1].update = () => undefined;
+  });
+  const out = 'Math.abs(k.z - m.zAt(0, 0))';
+  await page.evaluate(() => (window as any).run(0.2));
+  const before = (await read(out)) as number;
+  await page.evaluate(async () => { const w = window as any; w.press(3); await w.run(1.2); });
+  expect(await read(out)).toBeGreaterThan(before + 2);
+  expect(await read('h.player.keeper')).toBe(false);
+  await page.evaluate(async () => { const w = window as any; w.press(3, 0); await w.run(1.5); w.pad.axes[0] = 1; await w.run(0.2); });
+  // The stick stays pushed while the picture cuts: the way it meant on the grass does not change with it.
+  const v0 = (await read('g.kick.cam.right')) as { x: number; z: number };
+  const old = { x: v0.x, z: v0.z };
+  const view = await read('g.settings.field.view');
+  await page.evaluate(async () => { const w = window as any; await w.tap(17); await w.run(0.3); });
+  expect(await read('h.duty')).toBe('goalie');
+  expect(await read('g.settings.field.view')).toBe(view);
+  const now = (await read('g.kick.cam.right')) as { x: number; z: number };
+  expect(Math.abs(now.x * old.x + now.z * old.z)).toBeLessThan(0.5);
+  const go = (await read('[h.player.wx, h.player.wz]')) as [number, number];
+  expect(go[0] * old.x + go[1] * old.z).toBeGreaterThan(0.9);
+  // Let go and pushed again it means what the new picture shows.
+  await page.evaluate(async () => { const w = window as any; w.pad.axes[0] = 0; await w.run(0.1); w.pad.axes[0] = 1; await w.run(0.2); });
+  const go2 = (await read('[h.player.wx, h.player.wz]')) as [number, number];
+  expect(go2[0] * now.x + go2[1] * now.z).toBeGreaterThan(0.9);
+  await page.evaluate(async () => { const w = window as any; w.pad.axes[0] = 0; w.pad.axes[2] = -1; await w.run(0.1); w.pad.axes[2] = 0; });
+  const dx = (await read('m.guards[0].dive.tx - m.guards[0].dive.sx')) as number;
+  expect(Math.sign(dx)).toBe(-Math.sign(now.x));
+  await page.evaluate(async () => { const w = window as any; await w.run(2.5); await w.tap(17); });
+  expect(await read('h.player.keeper')).toBe(false);
+  await quiet({ page });
+});
+
+test('help with passing is set by kind and reaches the match at once', async ({ page }) => {
+  await open(page, 'football=cpu&seed=3&nointro');
+  await page.evaluate(async () => { const w = window as any; await w.run(1); w.game.togglePause(); await w.run(0.1); });
+  const go = (name: string | RegExp) => page.getByRole('button', { name }).first().click();
+  await go(/^Settings/);
+  await go(/^Passing, receiving/);
+  await expect(page.getByRole('heading', { name: 'Your control' })).toBeVisible();
+  const help = () => page.evaluate(() => ({ ...(window as any).game.kick.match.options.help }));
+  expect((await help()).ground).toBe('semi');
+  await go(/^Ground pass/);
+  expect((await help()).ground).toBe('manual');
+  expect((await help()).lob).toBe('semi');
+  await go(/^Restore/);
+  expect((await help()).ground).toBe('semi');
+  await quiet({ page });
+});

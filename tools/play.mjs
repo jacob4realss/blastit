@@ -1,10 +1,11 @@
 // Drive the real game in a browser and take pictures: node tools/play.mjs "<query>" out-prefix 'js step' ...
-// Each step is JS run in the page with `g` (the Game) and `run(seconds)` in scope; a screenshot follows every step.
+// SIZE=740x360 TOUCH=1 is a phone. Each step is JS run in the page with `g` (the Game) and `run(seconds)` in scope; a screenshot follows every step.
 import { chromium } from 'playwright';
 const [query, out, ...steps] = process.argv.slice(2);
 const [w, h] = (process.env.SIZE ?? '1280x720').split('x').map(Number);
 const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
-const p = await b.newPage({ viewport: { width: w, height: h }, deviceScaleFactor: Number(process.env.DPR ?? 1) });
+const phone = process.env.TOUCH ? { hasTouch: true, isMobile: true } : {};
+const p = await b.newPage({ viewport: { width: w, height: h }, deviceScaleFactor: Number(process.env.DPR ?? 1), ...phone });
 p.on('console', (m) => ['error', 'warning'].includes(m.type()) && !/GPU stall|GL Driver/.test(m.text()) && console.log(m.type(), m.text().slice(0, 400)));
 p.on('pageerror', (e) => console.log('PAGEERROR', e.stack?.slice(0, 700)));
 const t0 = Date.now();

@@ -14,7 +14,7 @@ import { BallPath } from './flight';
 import { angleDiff, Footballer, type Order, type Side } from './footballer';
 import { FORMATIONS, type FormationName } from './formations';
 import { Guard } from './guard';
-import { Human, type FootballInput, type PassHelp } from './human';
+import { defaultHelp, Human, type FootballInput, type Help } from './human';
 import { Play } from './play';
 import { Setup } from './setup';
 import { Space } from './space';
@@ -77,7 +77,7 @@ export interface FootballOptions {
   halfSeconds: number;
   /** Most added time per half, real seconds. 0 for none. */
   addedTime: number;
-  passHelp: PassHelp;
+  help: Help;
   /** Seconds a press stays good while it cannot count yet. */
   buffer: number;
   intro: boolean;
@@ -87,7 +87,7 @@ export interface FootballOptions {
   /** Aim help at a penalty, as in the shootout. */
   assist: number;
 }
-export const defaultFootball = (o: Partial<FootballOptions> = {}): FootballOptions => ({ players: [0, null], clubs: CLUBS, formations: ['4-3-3', '4-3-3'], level: 'professional', seed: 1, first: 0, halfSeconds: CLOCK.half, addedTime: 0, passHelp: 'assisted', buffer: BUFFER.normal, intro: false, replays: false, drill: 'none', shotTiming: 'ring', assist: 0, ...o });
+export const defaultFootball = (o: Partial<FootballOptions> = {}): FootballOptions => ({ players: [0, null], clubs: CLUBS, formations: ['4-3-3', '4-3-3'], level: 'professional', seed: 1, first: 0, halfSeconds: CLOCK.half, addedTime: 0, help: defaultHelp(), buffer: BUFFER.normal, intro: false, replays: false, drill: 'none', shotTiming: 'ring', assist: 0, ...o });
 
 export interface TeamCount {
   goals: number;
@@ -133,6 +133,7 @@ export interface FootballEvents {
   tackle: { by: Footballer; won: boolean; slide: boolean };
   bump: { x: number; z: number; strength: number };
   switched: { slot: 0 | 1; player: Footballer };
+  lock: { slot: 0 | 1; player: Footballer; on: boolean };
   /** Everyone has been moved to new places: cut the picture. */
   cut: undefined;
   /** The penalty scene exists: attach the penalty views to it. */

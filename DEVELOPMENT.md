@@ -7,6 +7,7 @@ The rows below are the shootout and what both games share. The eleven-a-side mat
 |---|---|---|
 | **Kick Off**: eleven a side, two 90-second halves, training drills | done | unit and browser tests, 92 whole simulated matches, screenshots |
 | **Match overhaul**: recorded strides, new bodies, dribbling by touches, contact, off-ball play, keeper sets and close saves, landscape phone layout, new turf, automatic quality | done; football actions are posed by code | film strips against the old build, numbers in [docs/KICKOFF.md](docs/KICKOFF.md) |
+| **More control in the match**: passing help by kind, semi by default; receivers obey the stick; goalkeeper on Triangle, or taken over whole; player lock, sent runs | done; tried by scripted players and emulated pad and touch, not by people | unit tests, e2e, `tools/sim/keeper.ts`, `person.ts`, numbers in [docs/KICKOFF.md](docs/KICKOFF.md) |
 | Ball flight, drag, Magnus, posts, line calls | done | unit tests |
 | Net with shear, bending and friction that holds the ball | done | 80 random shots, none escape; chip against power test |
 | Aim, power, shot types, dispersion | done | unit tests; `tools/sim/wide.ts` |
@@ -37,7 +38,7 @@ A placement that far from the keeper forgives yellow; aims nearer the frame do n
 
 ## Not verified
 - **Frame rate.** Built on a machine without a GPU. 60 FPS is a target, not a measurement. Penalty frame at 720p, dry: low 166 draws / 0.51 M triangles, medium 186 / 1.48 M, high 223 / 2.24 M, ultra 223 / 3.36 M; rain adds the mirrored picture. Script time here 2 to 3 ms, worst twentieth 7 ms (`tools/cost.mjs`); the same before the match overhaul. Match frames are in [docs/KICKOFF.md](docs/KICKOFF.md). Check with F3.
-- **Real DualShock 4**, its vibration and Bluetooth latency. Tests use an emulated pad.
+- **Real DualShock 4**, its vibration and Bluetooth latency, and whether every browser reports the touchpad as button 17. Tests use an emulated pad.
 - **Sound by ear.** All audio is synthesised in code and has only been run, not listened to.
 - Browsers other than Chromium; real phones, their speed and sound.
 

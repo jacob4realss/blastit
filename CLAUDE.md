@@ -6,7 +6,8 @@ Two games in one: the penalty shootout and the eleven-a-side Kick Off match (wit
 - Outcomes come from physics. Never decide a goal or save in advance, never move the ball by script after launch, never pull an off-target aim back on target.
 - Kick Off: no composure ring in open play (the mark under a high ball has a fixed size and is display only); two halves of exactly 90 real seconds with a clock 30 times as fast; the clock stops whenever play is stopped, and a half ends only once a pending penalty has been taken. Computer players and goalkeepers never read a person's input, power or aim, obey the same speeds and ball physics, and difficulty changes only their judgement and reaction. `tests/unit/football.test.ts` guards this.
 - The goalkeeper AI receives only `KeeperView` (visible bodies and ball, own memory). Never aim, power, inputs or the shot's target. `tests/unit/penalty.test.ts` guards this.
-- A committed dive is irreversible. No guaranteed saves.
+- In a match a person's own goalkeeper takes that person's orders (`Guard.call`, `Guard.led`, set only by `human.ts`); what it knows of the ball stays the visible ball, a reaction time late.
+- A committed dive is irreversible, also one steered by hand. No guaranteed saves.
 - Input at or after contact never affects the ball.
 - Shot timing has two modes, `ring` (default) and `classic`; they never apply to the same kick. The ring is captured once, at the timestamp of the first press, sets precision only, and is not touched afterwards. Power comes only from the hold.
 - The ring belongs to the taker: keep it out of `KeeperView` and hide it when the person is in goal.
@@ -42,6 +43,7 @@ Goal line z = 0, pitch +z, net -z, spot z = 11, up +y. +x is the shooter's right
     node tools/play.mjs "<query>" out 'js step'      # drive the game, one screenshot per step
     node tools/moves.mjs <dir> [names]                                  # film single movements close up as strips; URL= picks another build
     node tools/sim/run.mjs tools/sim/person.ts good 24 amateur          # a decent scripted player against one level
+    node tools/sim/run.mjs tools/sim/keeper.ts 100 out                  # one against the goalkeeper, by what the person tells the keeper
     node tools/sim/run.mjs tools/sim/dribble.ts                         # touches, turns and lost balls by pace (slide.ts: boot travel per step)
     /viewer.html?who=0&strip=kick&t=-0.6:0.4:8       # animation contact sheets
 

@@ -14,7 +14,11 @@
 | Personalities: gait, posture, weaker foot, risk | Done | `football/persona.ts`, `animation/manner.ts` | unit |
 | Dribbling by separate touches on real strides, first touch by speed, height and pressure, skill moves, stamina | Done | `footballer.ts`, `play.ts` | unit, `sim/dribble.ts`, `sim/lost.ts` |
 | Shoulder contact, shielding, loose balls | Done | `play.ts` | unit |
-| Passing with three levels of help, shooting by hold and stick, no ring | Done | `play.ts`, `human.ts`, `flight.ts` | unit, `person.ts`, `finishing.ts` |
+| Passing help by kind (ground, through, lofted, lob, cross) and shot help: assisted, semi (default for passes), manual. The player a kick is meant for is marked while it is charged | Done | `play.ts`, `human.ts`, `flight.ts`, `HELP` in `config.ts` | unit, `person.ts`, `finishing.ts` |
+| Receiving: the stick chooses where along its way the ball is met; with the stick at rest the player goes to it alone; R1 lets it run | Done | `human.ts` | unit, table below |
+| Player lock, asking for the ball, runs sent in a direction, call for support | Done | `human.ts`, `brain.ts` | unit |
+| Calling the goalkeeper: out, contain, centre of the area, far post, move over | Done | `guard.ts`, `human.ts` | unit, e2e by pad and touch, `sim/keeper.ts` below |
+| Being the goalkeeper: walk, dive, quick reaction, punch, grab, camera from behind; throw, hard throw, high and low kick, put down, pick up | Done | `guard.ts`, `human.ts`, `cameras/broadcast.ts` | unit, e2e by pad and touch, screenshots |
 | Computer teams, six levels: support, runs, overlaps, one presser, cover, compact block, tactics | Done | `brain.ts`, `space.ts` | unit, whole matches below |
 | Goalkeepers that see only the visible ball and bodies: set hop, dive, low dive, arm or leg at close range, claim, narrowing the angle | Done | `guard.ts` | unit, `finishing.ts`, film strips |
 | Tackles, fouls, cards, advantage, offside | Done; offside and corners are rarer than in real matches | `play.ts`, `match.ts` | unit |
@@ -25,7 +29,7 @@
 | Scoreboard, player cards, radar, half-time sheet, statistics, ratings | Done | `ui/matchHud.ts` | unit, e2e, screenshots |
 | Celebrations and goal replays from three angles, skippable | Done | `kickoff.ts`, `replay/tape.ts` | e2e, screenshots |
 | Two people on one screen; pause when a controller goes | Done with emulated pad and keyboard | `controls/devices.ts` | e2e |
-| Landscape only on phones, with a turn-your-phone screen; one large button and three small | Done, one player | `ui/landscape.ts`, `ui/fieldPad.ts` | e2e, screenshots |
+| Landscape only on phones, with a turn-your-phone screen; five buttons that change with what the person is doing | Done, one player | `ui/landscape.ts`, `ui/fieldPad.ts` | e2e, screenshots |
 | A finger's tap on any button counts once, also right after a drag, when browsers may send no click | Done | `ui/dom.ts` | e2e |
 | Early presses kept 80 to 150 ms (setting) | Done | `football/human.ts` | unit |
 | Automatic quality with a pixel budget; steps down between plays | Done; choice not checked on real machines | `rendering/detect.ts`, `pipeline.ts` | unit |
@@ -82,6 +86,31 @@ Goals between equal teams do not rise with the level, because defenders and goal
 | professional | 16 | 2–13 | 20–49 |
 
 Weaker teams mark, cover, press and choose worse (`LOOSE` in `football/config.ts`); they run and kick by the same rules. A person who learns to beat a defender should do better than this script. How hard it feels to real people is not known.
+
+## Receiving a pass, amateur level, 24 matches each
+
+The scripted player above, with semi passing. "Runs on" pushes the stick at goal whatever the ball does; "looks" pushes it toward the ball.
+
+| Receiving | Stick | Passes completed |
+|---|---|---|
+| old controls: assisted, runs by itself | runs on | 83% |
+| light help (default) | runs on | 72% |
+| light help (default) | looks | 81% |
+
+## Calling the goalkeeper
+
+`tools/sim/keeper.ts 100`: a scripted person runs clear at a professional goalkeeper from 27 m, the nearest defender six metres behind, and shoots from about 12 m past the side where the keeper is not. If the keeper comes, one attacker in four each shoots at once, chips, goes round, or notices too late. The same 100 attacks each time, so a figure is good to about 8 points.
+
+| What the defending person does | Goals |
+|---|---|
+| nothing | 22% |
+| holds Triangle once the ball is within 17 m | 14% |
+| holds it only within 10.5 m | 12% |
+| holds it from the start | 39% |
+| Triangle twice and hold: comes out, stays up | 18% |
+| twice quickly: waits in the middle of the area | 49% |
+| steers the goalkeeper, dives 0.2 s after the shot, saves assisted | 23% |
+| the same with manual saves | 36% |
 
 ## A scripted person shooting at the professional keeper, 40 tries each
 

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { open, plugIn } from './harness';
+import { open, plugIn, quiet } from './harness';
 
 test.use({ hasTouch: true, isMobile: true, viewport: { width: 740, height: 360 }, deviceScaleFactor: 1 });
 
@@ -114,9 +114,9 @@ test('held upright the match waits; sideways it goes on; a controller clears the
   await run(1);
   expect(await time()).toBeGreaterThan(t + 0.5);
 
-  // Four buttons and a stick, clear of each other and of the edges; together they cover little of the picture.
+  // Five buttons and a stick, clear of each other and of the edges; together they cover little of the picture.
   const boxes = await page.evaluate(() => [...document.querySelectorAll('.fbtn')].map((b) => { const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, r: r.width / 2, name: b.textContent }; }));
-  expect(boxes.map((b) => b.name)).toEqual(['Sprint', 'Pass', 'Shoot', 'Through']);
+  expect(boxes.map((b) => b.name)).toEqual(['Sprint', 'Pass', 'Shoot', 'Through', 'Run']);
   for (const [i, a] of boxes.entries()) {
     expect(a.x + a.r).toBeLessThan(740);
     expect(a.y + a.r).toBeLessThan(360);
@@ -190,16 +190,19 @@ test('a tap in a menu counts once, also straight after a drag', async ({ page })
   const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', pts: [number, number][]) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
   await page.evaluate(() => (window as any).run(1));
   await page.evaluate(() => (window as any).game.togglePause());
-  const row = page.locator('.items button', { hasText: 'Passing help' }).first();
+  const row = page.locator('.items button', { hasText: 'Ground pass' }).first();
   await page.getByRole('button', { name: 'Settings' }).tap();
+  await page.getByRole('button', { name: /^Passing, receiving/ }).tap();
   await row.scrollIntoViewIfNeeded();
   await page.waitForTimeout(300);
   const said = row.locator('output');
-  await expect(said).toHaveText('Assisted');
+  await expect(said).toHaveText('Semi');
   await row.tap();
-  await expect(said).toHaveText('Semi');
+  await expect(said).toHaveText('Manual');
   await page.waitForTimeout(400);
-  await expect(said).toHaveText('Semi');
+  await expect(said).toHaveText('Manual');
+  await page.getByRole('button', { name: 'Back' }).tap();
+  await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
   await page.getByRole('button', { name: 'Back' }).tap();
   await expect(page.getByRole('heading', { name: 'Paused' })).toBeVisible();
   await touch('touchStart', [[120, 340]]);
@@ -207,4 +210,80 @@ test('a tap in a menu counts once, also straight after a drag', async ({ page })
   await touch('touchEnd', []);
   await page.getByRole('button', { name: 'Resume' }).tap();
   await expect(page.locator('.panel')).toHaveCount(0);
+});
+
+test('the goalkeeper by thumb: comes out while held, is taken over with a slide, dives and throws', async ({ page }) => {
+  await open(page, 'football=cpu&seed=3&nointro');
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', pts: [number, number][]) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
+  // Fingers carry the browser's own time, so the hand-driven clock catches up with it before every stretch.
+  const run = (s: number, until = 'false') =>
+    page.evaluate(([s, u]) => {
+      const w = window as any;
+      const g = w.game;
+      const { pipeline } = g.stage;
+      const draw = pipeline.render;
+      const done = new Function(`const g=window.game,m=g.kick.match,h=m.humans[0],k=m.keeperOf(0);return ${u}`);
+      let now = Math.max(g.last, performance.now());
+      pipeline.render = () => undefined;
+      for (let t = 0; t < s && !done(); t += 1 / 60) g.frame((now += 1000 / 60));
+      pipeline.render = draw;
+      g.frame((now += 0.01));
+    }, [s, until] as const);
+  const read = (u: string) => page.evaluate((u) => new Function(`const g=window.game,m=g.kick.match,h=m.humans[0],k=m.keeperOf(0);return ${u}`)(), u);
+  const centre = async (name: string): Promise<[number, number]> => { const b = (await page.getByRole('button', { name, exact: true }).boundingBox())!; return [b.x + b.width / 2, b.y + b.height / 2]; };
+  await run(20, 'm.live');
+  // An opponent stands with the ball in front of the area.
+  await page.evaluate(() => {
+    const m = (window as any).game.kick.match;
+    const V = m.ball.constructor;
+    const own = m.zAt(0, 0);
+    const up = own ? -1 : 1;
+    m.all.forEach((p: any, i: number) => p.place(i % 2 ? -30 : 30, own + up * (50 + i), 0));
+    m.play.pass = m.play.shot = null;
+    const f = m.teams[1][9];
+    f.place(3, own + up * 26, up > 0 ? Math.PI : 0);
+    m.keeperOf(0).place(0, own + up * 2, up > 0 ? 0 : Math.PI);
+    m.world.resetBall(new V(3, 0.11, own + up * 25.5));
+    m.world.launch(new V(), new V());
+    m.carrier = m.lastTouch = f;
+    m.possession = 1;
+    m.brains[1].update = () => undefined;
+  });
+  await run(0.2);
+  const out = 'Math.abs(k.z - m.zAt(0, 0))';
+  const before = (await read(out)) as number;
+  const [x, y] = await centre('Keeper');
+  await touch('touchStart', [[x, y]]);
+  await run(1.2);
+  expect(await read('m.guards[0].call.kind')).toBe('out');
+  expect(await read(out)).toBeGreaterThan(before + 2);
+  // Sliding up while it is held: now it is the goalkeeper under the thumb.
+  await touch('touchMove', [[x, y - 60]]);
+  await touch('touchEnd', []);
+  await run(0.3);
+  expect(await read('h.duty')).toBe('goalie');
+  expect(await page.locator('.fbtn').allTextContents()).toEqual(['Sprint', 'Player', 'Dive', 'Rush', 'Grab']);
+  // Leaning right and pressing Dive: to the right of the picture, which is behind the goalkeeper now.
+  const dive = await centre('Dive');
+  await touch('touchStart', [[150, 240]]);
+  await touch('touchMove', [[215, 240]]);
+  await run(0.2);
+  await touch('touchStart', [[215, 240], dive]);
+  await run(0.1);
+  const [dx, right] = (await read('[m.guards[0].dive && m.guards[0].dive.tx - m.guards[0].dive.sx, g.kick.cam.right.x]')) as [number, number];
+  expect(Math.sign(dx)).toBe(Math.sign(right));
+  expect(Math.abs(right)).toBeGreaterThan(0.7);
+  await touch('touchEnd', []);
+  await run(3, '!m.guards[0].dive && k.free');
+  // With the ball in the hands the same buttons throw, kick and put it down.
+  await page.evaluate(() => { const m = (window as any).game.kick.match; const k = m.keeperOf(0); (window as any).kicks = []; m.events.on('kick', (q: any) => q.by === k && (window as any).kicks.push(q.type)); m.carrier = null; m.guards[0].collect(k); });
+  await run(0.3);
+  expect(await page.locator('.fbtn').allTextContents()).toEqual(['Sprint', 'Throw', 'Kick', 'Drop', 'Short']);
+  await touch('touchStart', [await centre('Throw')]);
+  await run(0.2);
+  await touch('touchEnd', []);
+  await run(1.5, 'window.kicks.length > 0');
+  expect(await page.evaluate(() => (window as any).kicks[0])).toBe('throw');
+  await quiet({ page });
 });

@@ -1,6 +1,6 @@
 import { initPhysics, PhysicsWorld } from '../../src/physics/world';
 import { defaultFootball, FootballMatch } from '../../src/football/match';
-import type { Level } from '../../src/football/config';
+import { HELP, type Level } from '../../src/football/config';
 import { type FootballInput, BUTTONS, type Button } from '../../src/football/human';
 import { Rng } from '../../src/utils/rng';
 import { RIGS } from '../../tests/unit/support';
@@ -11,8 +11,13 @@ export async function main(argv: string[]) {
   const n = Number(argv[1] ?? 2);
   const two = argv.includes('two');
   const w = new PhysicsWorld();
-  for (let k = 0; k < n; k++) {
+  // `from=12` starts at another match, so that a long run can be split over processors.
+  const from = Number(argv.find((a) => a.startsWith('from='))?.slice(5) ?? 0);
+  for (const a of argv) for (const k of ['bend', 'early', 'carryOver'] as const) if (a.startsWith(k + '=')) Object.assign(HELP, { [k]: Number(a.slice(k.length + 1)) });
+  for (let k = from; k < from + n; k++) {
     const m = new FootballMatch(defaultFootball({ players: two ? [0, 1] : [(k % 2) as 0 | 1, null], level: (argv.find((a) => ['beginner', 'amateur', 'semiPro', 'professional', 'worldClass', 'elite'].includes(a)) ?? 'semiPro') as Level, seed: 70 + k, intro: false, replays: false }), w, RIGS);
+    // `ground=semi receive=none` and so on: any of the kinds of help, `passes=manual` for all passes at once.
+    for (const [, key, v] of argv.map((q) => /^(\w+)=([a-z]+)$/.exec(q)).filter((q) => !!q)) Object.assign(m.options.help, key === 'passes' ? { ground: v, through: v, lofted: v, lob: v } : { [key!]: v });
     const rng = new Rng(k + 5);
     const held = [new Set<Button>(), new Set<Button>()];
     const seen: Record<string, number> = {};
@@ -59,7 +64,8 @@ export async function main(argv: string[]) {
         return out(b.x + m.world.ballVel.x * 0.4 - p.x, b.z + m.world.ballVel.z * 0.4 + Math.sign(own - b.z) * 1.3 - p.z);
       }
       set('l2', false);
-      if (m.carrier !== p) return out(-p.x * 0.05, gz - p.z);
+      // Waiting for a pass: runs on at goal, or with `meet` looks for the ball the way a person does.
+      if (m.carrier !== p) return argv.includes('meet') ? out(m.ball.x - p.x, m.ball.z - p.z) : out(-p.x * 0.05, gz - p.z);
       if (d < 21 && Math.abs(p.x) < 14 && m.time > o.until) return press('circle', 0.3 + d * 0.012, (Math.sign(p.x || 1) * -3.2 - p.x) * 1, gz - p.z);
       // Widest gap ahead.
       let bx = 0, bz = gz - p.z, best = -9;

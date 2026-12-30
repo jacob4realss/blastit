@@ -1,7 +1,7 @@
 import type { Volumes } from '../audio/audio';
 import { defaultControls, type ControlSettings } from '../controls/devices';
 import { VIEWS, type View } from '../cameras/broadcast';
-import type { PassHelp } from '../football/human';
+import { defaultHelp, type Help } from '../football/human';
 import type { ShotTiming } from './config';
 import type { WeatherName } from '../rendering/environment';
 import type { QualityName } from '../rendering/quality';
@@ -25,7 +25,9 @@ export interface FieldSettings {
   radarOpacity: number;
   /** Ring over the player the switch button would pick. */
   nextMarker: boolean;
-  passHelp: PassHelp;
+  help: Help;
+  /** The picture goes behind the goalkeeper while a person steers one. */
+  keeperView: boolean;
   /** Seconds an early press is remembered in a match. */
   buffer: number;
   /** Touch buttons, or a bare picture for a controller and a television. Automatic follows whatever was used last. */
@@ -53,7 +55,7 @@ export interface Settings {
 
 const KEY = 'penalty-sim.settings.v1';
 export const defaults = (): Settings => ({
-  field: { view: 'broadcast', zoom: 1, height: 1, radar: true, radarSize: 1, radarOpacity: 0.7, nextMarker: true, passHelp: 'assisted', buffer: 0.12, interface: 'auto', touch: defaultTouch() },
+  field: { view: 'broadcast', zoom: 1, height: 1, radar: true, radarSize: 1, radarOpacity: 0.7, nextMarker: true, help: defaultHelp(), keeperView: true, buffer: 0.12, interface: 'auto', touch: defaultTouch() },
   quality: 'auto',
   tuned: '',
   dynamicResolution: true,

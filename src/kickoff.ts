@@ -126,6 +126,7 @@ export class KickOff {
       hud.say('Offside', o.player.info.name, 2);
       g.stage.squad.signal('up', 0);
     });
+    m.events.on('lock', (l) => hud.say(l.on ? 'Player lock' : 'Lock off', l.player.info.name, 1.4));
     m.events.on('advantage', (t) => {
       hud.say('Advantage', club(t), 1.6);
       g.stage.squad.signal('advantage', m.dir[t] < 0 ? Math.PI : 0);
@@ -308,6 +309,8 @@ export class KickOff {
     }
     const d = this.delivery;
     if (d) return { kind: 'setPiece', view, x: d.x, z: d.z, yaw: 0, low: false, box: d.goal };
+    const h = m.humans[0];
+    if (h?.goalie && h.player.keeper && !m.humans[1] && m.live && this.g.settings.field.keeperView) return { kind: 'keeper', x: h.player.x, z: h.player.z, out: -Math.sign(m.zAt(h.team, 0) - 52.5) };
     return { kind: 'play', view };
   }
 
@@ -392,8 +395,11 @@ export class KickOff {
       if (m.restart?.kind === 'throwIn') return `${k('cross')} short throw|${k('square')} long throw`;
       return `${k('cross')} short|${k('square')} cross or lob|${k('circle')} shoot`;
     }
+    if (h.duty === 'goalie') return `${this.g.devices.lastDevice === 'pad' ? 'RS' : (['skillLeft', 'skillRight'] as const).map((a) => keyGlyph(this.g.settings.controls.footballKeys[0][a]).replaceAll(' ', '_')).join('_')} dive|${k('triangle')} rush|${k('circle')} reach|${k('square')} grab|${k('l1')} player`;
+    if (h.duty === 'hands') return `${k('cross')} throw|${k('circle')} kick|${k('triangle')} put down`;
+    if (h.locked) return `${k('cross')} ask|${k('triangle')} in behind|${k('l3')}_+_${k('r3')} unlock`;
     if (m.clock.elapsed > 22 || m.clock.half > 1) return '';
-    return h.attacking() ? `${k('cross')} pass|${k('triangle')} through|${k('square')} lob|${k('circle')} shoot|${k('r2')} sprint` : `${k('l1')} switch|${k('cross')} contain|${k('circle')} tackle|${k('square')} slide|${k('r2')} sprint`;
+    return h.attacking() ? `${k('cross')} pass|${k('triangle')} through|${k('square')} lob|${k('circle')} shoot|${k('r2')} sprint` : `${k('l1')} switch|${k('cross')} contain|${k('circle')} tackle|${k('square')} slide|${k('triangle')} goalkeeper out|${k('pad')} be the goalkeeper`;
   }
 
   dispose(): void {

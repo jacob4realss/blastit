@@ -18,16 +18,23 @@ Player against computer, two players on one screen, or computer against computer
 | Cross | pass | contain | K | num 2 |
 | Circle | shoot (hold for power) | tackle | L | num 6 |
 | Square | lob, cross | slide | J | num 4 |
-| Triangle | through ball | keeper comes out | I | num 8 |
-| L1 | send a team-mate running, or modify | change player | Q | num 7 |
-| R1 | finesse, or modify | second defender presses | E | num 9 |
+| Triangle | through ball | hold: goalkeeper goes for the ball | I | num 8 |
+| L1 | send a team-mate running (then right stick: where to), or modify | change player | Q | num 7 |
+| R1 | close control, finesse, let a pass run, or modify | second defender presses | E | num 9 |
 | L2 | shield, close control | jockey | C | num 0 |
 | R2 | sprint | sprint | Left Shift | Right Shift |
 | Right stick | skill moves | change player by direction | 1 player: arrows | |
 | D-pad | tactics | tactics | 1 to 4 | |
-| Touchpad / V | camera | camera | V | V |
+| R3 | lift the ball | hold: goalkeeper covers the far post; with the right stick, moves over | X | num 3 |
+| L3 + R3 | stay with one player and ask for the ball | the same | Z + X | num 1 + num 3 |
+| Touchpad | | be the goalkeeper | F | num + |
+| Share / V | camera | camera | V | V |
 
-On a phone the match is played with the phone on its side; the game asks you to turn it. Left thumb moves (drag past the rim to sprint), buttons on the right; swipe the picture for skills.
+**The goalkeeper.** While you defend, hold Triangle and the goalkeeper goes for the ball and down at an attacker's feet. Twice and hold: comes out but stays on both feet. Twice quickly: waits in the middle of the area; once more calls it off. After the touchpad you are the goalkeeper: left stick walks, right stick dives, R1 + right stick is a short quick reaction, Circle punches or sticks out an arm or leg, Square grabs, L1 held finds the place by itself, L1 pressed goes back to a player. With the ball in the hands: Cross throws, R1 + Cross throws hard, Circle or Square kicks it out, R1 with either kicks it low, Triangle puts it down, R1 picks it up again where the laws allow.
+
+**Help with passing.** Assisted finds the team-mate you point at. Semi, the default, uses your direction and your power and rounds them off toward a team-mate. Manual does what you do. Settings > Match > Passing, receiving and goalkeeper sets it separately for ground passes, through balls, lofted through balls, lobs, crosses and shots, and also how much a receiver runs by themself, automatic player changes and goalkeeper saves.
+
+On a phone the match is played with the phone on its side; the game asks you to turn it. Left thumb moves (drag past the rim to sprint), buttons on the right; swipe the picture for skills. When defending, hold Keeper to send the goalkeeper out, or slide it up to be the goalkeeper.
 
 Shooting has no ring: holding sets the power, the stick picks the side. Match controls can be remapped in Settings.
 

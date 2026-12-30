@@ -498,7 +498,7 @@ export class Game {
     const m = k.match;
     const playing = !this.menu.isOpen && k.ready;
     this.touch.show(!playing || !m.humans[0] ? (playing && !m.live ? 'fieldSkip' : playing ? 'field' : 'none') : m.live || m.setPiece ? 'field' : 'fieldSkip');
-    if (m.humans[0]) this.touch.field.attacking(m.humans[0].attacking()), this.touch.field.power(m.humans[0].power);
+    if (m.humans[0]) this.touch.field.doing(m.humans[0].duty), this.touch.field.power(m.humans[0].power);
   }
 
   private draw(dt: number): void {
@@ -709,7 +709,8 @@ export class Game {
     }
     if (hit(this.settings.controls.pad.pause)) this.togglePause();
     else if (this.kick && !this.match && !this.menu.isOpen) {
-      if (hit(8) || hit(17)) this.nextView();
+      // The touchpad too, unless it is what takes over the goalkeeper.
+      if (hit(8) || (hit(17) && !Object.values(this.settings.controls.footballPad).includes(17))) this.nextView();
     }
     else if (this.menu.isOpen) {
       const y = down.has(12) || (p.axes[1] ?? 0) < -0.6 ? -1 : down.has(13) || (p.axes[1] ?? 0) > 0.6 ? 1 : 0;

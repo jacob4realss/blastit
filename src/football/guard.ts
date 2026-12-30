@@ -1,7 +1,7 @@
 import { Vector3 } from 'three';
 import { BALL, GOAL } from '../core/config';
 import { clamp, lerp } from '../utils/math';
-import { PITCH } from './config';
+import { KEEPER, PITCH } from './config';
 import type { Footballer, Side } from './footballer';
 import type { FootballMatch } from './match';
 
@@ -40,8 +40,16 @@ export class Guard {
   private rushing = 0;
   /** Set, because an opponent in range can be seen swinging a leg at the ball. */
   braced = false;
-  /** A person holding triangle calls the keeper out. */
-  rush = false;
+  /**
+   * What a person asks of their own goalkeeper: go for the ball, come out but stay up, or hold the middle of the area; cover the
+   * far post; stand further over. Nothing here is ever set for a computer side, and nobody else reads it.
+   */
+  readonly call = { kind: null as 'out' | 'contain' | 'centre' | null, far: false, x: 0, z: 0 };
+  /** Steered by hand: does not look for a place by itself. `still` while the stick rests, `alone` when saves are the person's business too. */
+  readonly led = { on: false, still: true, alone: false };
+  /** Let go of, or passed back by a team-mate: feet only until somebody else has touched it. */
+  private feetOnly = false;
+  private held = false;
 
   constructor(
     private readonly m: FootballMatch,
@@ -60,8 +68,15 @@ export class Guard {
     this.busy = false;
     this.seen.length = 0;
     this.holdTime = this.rushing = 0;
-    this.player.holding = false;
-    this.rush = this.braced = false;
+    this.player.holding = this.held = false;
+    this.braced = this.feetOnly = false;
+    this.dismiss();
+    this.led.on = false;
+  }
+
+  /** Back to looking after themself. */
+  dismiss(): void {
+    Object.assign(this.call, { kind: null, far: false, x: 0, z: 0 });
   }
 
   /** Has the ball in the hands. */
@@ -88,12 +103,16 @@ export class Guard {
     // People take this long to see, decide and start moving.
     const delay = lerp(0.24, 0.15, (a.reflexes * 0.7 + a.reactions * 0.3) / 99) + this.level.delay * 0.06;
     while (this.seen.length > Math.max(2, Math.round(delay / dt))) this.seen.shift();
+    if (this.held && !p.holding) this.feetOnly = true;
+    this.held = p.holding;
+    const last = m.lastTouch;
+    if (last && last !== p) this.feetOnly = last.team === this.team && !!m.play.pass && m.play.pass.team === this.team && !m.play.struck;
     if (p.holding) return this.carry(p, dt);
     if (this.dive) this.fly(p, dt);
     else this.busy = false;
     if (!m.live || this.dive) return;
     if (!world.held) this.stop(p);
-    if (m.live && !p.holding && !this.dive && p.free) this.consider(p, dt);
+    if (m.live && !p.holding && !this.dive && p.free && !(this.led.on && this.led.alone)) this.consider(p, dt);
   }
 
   /** Where to stand and when to leave the line: called at the movement rate by the team's brain. */
@@ -111,6 +130,7 @@ export class Guard {
     const danger = m.possession !== this.team;
     // Somebody near is winding up: stand still, on both feet, until it is clear where the ball goes.
     this.braced = danger && dist < 27 && m.active((1 - this.team) as Side).some((q) => (q.act?.kind === 'kick' || q.act?.kind === 'header') && q.act.t < q.act.at && Math.hypot(q.x - m.ball.x, q.z - m.ball.z) < 2.2);
+    if (this.call.kind && danger && this.obey(p, line, out)) return;
     // A ball played behind the defence: go if it can be reached clearly before anybody else.
     const c = m.carrier;
     if (!c && m.live && !m.play.shot) {
@@ -133,7 +153,7 @@ export class Guard {
     // Alone against an attacker: come out and close the angle.
     if (c && danger && dist < 21) {
       const cover = m.active(this.team).some((q) => q !== p && Math.abs(q.z - line) < bz - 0.5 && Math.hypot(q.x - bx * 0.7, (Math.abs(q.z - line) - bz * 0.7) * 1) < 4.5);
-      if ((!cover && dist < 17) || this.rush) {
+      if (!cover && dist < 17) {
         const gap = Math.hypot(m.ball.x - p.x, m.ball.z - p.z);
         const far = clamp(dist * lerp(0.4, 0.62, p.skill('oneOnOne')), 2, 11);
         if (gap > 2.4) {
@@ -145,8 +165,10 @@ export class Guard {
     // On the line from the ball to the middle of the goal, further out the further away the ball is.
     const off = danger ? clamp(0.9 + dist * 0.075, 0.9, dist > 45 ? 9 : 4.2) : clamp(dist * 0.13, 1, 13);
     const wrong = (1 - skill) * 0.8 * (1.4 - this.level.mind);
-    const x = clamp((bx / dist) * off + Math.sin(m.time * 0.7 + this.team) * wrong, -3.2, 3.2);
-    const z = line + out * Math.max(0.5, (bz / dist) * off);
+    let x = clamp((bx / dist) * off + Math.sin(m.time * 0.7 + this.team) * wrong, -3.2, 3.2);
+    if (this.call.far) x = -Math.sign(bx || 1) * KEEPER.far;
+    x += this.call.x;
+    const z = line + out * clamp((bz / dist) * off + this.call.z * out, 0.5, 24);
     const d = Math.hypot(x - p.x, z - p.z);
     if (this.braced && d < 1.3) {
       p.wish = 0;
@@ -155,12 +177,185 @@ export class Guard {
     p.toward(x, z, d > 5 ? 5.8 : d > 1.2 ? 4.2 : 2.6, 0.12);
   }
 
+  /** Carry out what the person asked for. False when there is nothing to do for it. */
+  private obey(p: Footballer, line: number, out: number): boolean {
+    const { m } = this;
+    const b = m.ball;
+    const v = m.world.ballVel;
+    const { kind } = this.call;
+    this.braced = false;
+    const gx = -b.x;
+    const gz = line - b.z;
+    const goal = Math.hypot(gx, gz) || 1;
+    if (kind === 'centre') {
+      // On the way from the ball to the goal, in the middle of the area.
+      const far = Math.min(KEEPER.centre, goal - 1);
+      p.toward(-(gx / goal) * far, line + out * Math.max(0.5, Math.abs(gz / goal) * far), p.top, 0.2);
+      return true;
+    }
+    const d = Math.hypot(b.x - p.x, b.z - p.z);
+    const c = m.carrier;
+    if (kind === 'contain') {
+      const gap = clamp(goal * 0.4, 2.2, KEEPER.contain);
+      const t = clamp(d / 14, 0, 0.5);
+      p.toward(b.x + v.x * t + (gx / goal) * gap, b.z + v.z * t + (gz / goal) * gap, p.top, 0.15);
+      p.sprint = d > 7;
+      this.wall(p, d);
+      return true;
+    }
+    // Out: straight for the ball, or for where a loose one can be met first.
+    const s = c ? null : this.arrival(p);
+    const t = clamp(d / (p.top + 3), 0, 0.8);
+    const x = s ? s.x : b.x + v.x * t;
+    const z = s ? s.z : b.z + v.z * t;
+    p.toward(x, z, p.top, 0.05);
+    // No easing off in front of somebody else's ball.
+    if (c || d > 3) p.wish = p.top;
+    p.sprint = true;
+    p.face = d < 4 ? { x: b.x, z: b.z } : null;
+    if (!p.free || b.y > 1) return true;
+    const foe = m.nearest((1 - this.team) as Side, b.x, b.z);
+    const theirs = foe ? Math.hypot(foe.x - b.x, foe.z - b.z) : 9;
+    if (this.inOwnBox(p) && this.mayHandle()) {
+      // Down at the ball if somebody would otherwise play it first. A loose one is simply picked up.
+      if (theirs < 2.2 && d < KEEPER.smother + clamp(theirs - 0.6, 0, 0.7)) this.spread(p);
+    } else if (c && d < 1.2 && d < theirs + 0.35) m.play.tackle(p, false);
+    else if (c && d < 2.3 && theirs > 1 && p.speed > 4.5) m.play.tackle(p, true);
+    return true;
+  }
+
+  /** An attacker close by swings a leg at the ball: stand still, then make the body as wide as it goes, toward the side their body points at. */
+  private wall(p: Footballer, d: number): boolean {
+    const { m } = this;
+    const q = m.active((1 - this.team) as Side).find((k) => k.act?.kind === 'kick' && !k.act.done && Math.hypot(k.x - m.ball.x, k.z - m.ball.z) < 1.8);
+    if (!q || d > 7) return false;
+    p.wish = 0;
+    if (d > 5 || !p.free || !this.inOwnBox(p) || q.act!.at - q.act!.t > 0.12) return true;
+    // What can be read from hips and shoulders, and it can be read wrongly.
+    const at = q.x + (Math.sin(q.yaw) / (Math.cos(q.yaw) || 1e-3)) * (p.z - q.z) + m.rng.gauss(2) * (1.25 - p.skill('oneOnOne'));
+    this.launch(p, p.x + clamp(at - p.x, -1, 1), 0.35 + 0.35 * m.rng.next(), p.z, 0.16, 'foot');
+    return true;
+  }
+
+  /** Down at a ball on the ground, hands first, to where it is going to be. */
+  private spread(p: Footballer): void {
+    const b = this.m.world.ballPos;
+    const v = this.m.world.ballVel;
+    const t = clamp(Math.hypot(b.x - p.x, b.z - p.z) * KEEPER.dive, 0.14, 0.34);
+    this.launch(p, b.x + v.x * t, 0.2, b.z + v.z * t, t, 'smother');
+  }
+
+  // --- By hand ---------------------------------------------------------------------------------------
+
+  /** Thrown to one side, or forward at the feet of an attacker, because the person said so. As final as any other dive. */
+  leap(dx: number, dz: number, quick = false): boolean {
+    const { m } = this;
+    const p = this.player;
+    const l = Math.hypot(dx, dz);
+    if (!m.live || p.holding || this.dive || !p.free || l < 0.1) return false;
+    const line = m.ahead(this.team, 0) === 0 ? 0 : PITCH.length;
+    const out = line === 0 ? 1 : -1;
+    if ((dz * out) / l > 0.8) {
+      this.launch(p, p.x + (dx / l) * 1.8, 0.2, p.z + (dz / l) * 1.8, 0.28, 'smother');
+      return true;
+    }
+    const side = Math.sign(dx || 1);
+    // The height is that of the ball as seen; how far, unless the person does it all alone, too.
+    const q = this.foresee(p, this.seen[0]!);
+    const meant = q && Math.sign(q.x - p.x) === side ? q : null;
+    const max = quick ? REACH.reflex : REACH.maxDive;
+    const reach = meant && !this.led.alone ? clamp(Math.abs(meant.x - p.x), 0.75, max) : max * 0.92;
+    const y = clamp(meant?.y ?? 0.5, 0.12, 2.35);
+    const speed = lerp(REACH.dive[0], REACH.dive[1], p.skill('diving'));
+    if (quick) this.launch(p, p.x + side * reach, y, p.z, 0.09 + Math.max(0, reach - 0.35) / lerp(5.5, 8, p.skill('reflexes')), y < 0.5 ? 'foot' : 'reflex');
+    else this.launch(p, p.x + side * reach, y, p.z, Math.max(0.1, (reach - 0.45) / speed + 0.06), y < 0.7 ? 'low' : 'dive');
+    return true;
+  }
+
+  /** Whatever part gets there: a fist to a high ball, an arm or a leg to a shot, a foot to a ball close by. */
+  react(): boolean {
+    const { m } = this;
+    const p = this.player;
+    if (!m.live || p.holding || this.dive || !p.free || !this.inOwnBox(p)) return false;
+    if (this.reachUp(p, 'punch')) return true;
+    if (this.wall(p, Math.hypot(m.ball.x - p.x, m.ball.z - p.z)) && this.dive) return true;
+    const q = this.foresee(p, this.seen[0]!);
+    if (q && Math.abs(q.x - p.x) < REACH.reflex + 0.2 && q.y < 2.4) return this.leap(Math.sign(q.x - p.x) || 1, 0, true);
+    const b = m.world.ballPos;
+    const d = Math.hypot(b.x - p.x, b.z - p.z);
+    if (d > 1.7 || b.y > 0.8) return false;
+    this.launch(p, b.x, Math.max(0.12, b.y), b.z, 0.12, 'foot');
+    return true;
+  }
+
+  /** Both hands to it: a cross out of the air, or down on a ball at somebody's feet. */
+  grab(): boolean {
+    const { m } = this;
+    const p = this.player;
+    if (!m.live || p.holding || this.dive || !p.free || !this.inOwnBox(p)) return false;
+    if (this.reachUp(p, 'catch')) return true;
+    const b = m.world.ballPos;
+    if (Math.hypot(b.x - p.x, b.z - p.z) > 2.6 || b.y > 0.9) return false;
+    this.spread(p);
+    return true;
+  }
+  private reachUp(p: Footballer, style: 'punch' | 'catch'): boolean {
+    for (let i = 2; i < 13; i++) {
+      const q = this.m.path.points[i]!;
+      if (q.y < 1.5 || q.y > 2.75 || Math.hypot(q.x - p.x, q.z - p.z) > 0.6 + q.t * 4.2) continue;
+      this.launch(p, q.x, q.y, q.z, q.t, style);
+      return true;
+    }
+    return false;
+  }
+
+  /** Put it on the grass and play on with the feet. */
+  drop(): boolean {
+    const { m } = this;
+    const p = this.player;
+    if (!p.holding || this.dive || p.act) return false;
+    p.holding = this.held = this.busy = false;
+    this.feetOnly = true;
+    m.holdBall(p.x + Math.sin(p.yaw) * 0.5, 0.42, p.z + Math.cos(p.yaw) * 0.5);
+    m.world.launch(_a.set(p.vx, -0.6, p.vz), _b.set(0, 0, 0));
+    m.carrier = m.lastTouch = p;
+    m.play.kicked = true;
+    return true;
+  }
+
+  /** From the feet into the hands, where the laws allow it. */
+  pickUp(): boolean {
+    const { m } = this;
+    const p = this.player;
+    const b = m.ball;
+    if (!m.live || m.carrier !== p || this.feetOnly || !p.free || !this.inOwnBox(p) || !this.inOwnBox(b) || b.y > 0.6 || Math.hypot(b.x - p.x, b.z - p.z) > 1.1) return false;
+    this.collect(p);
+    p.start('gather', 0.4, 0.1, p.yaw);
+    return true;
+  }
+
   private arrival(q: Footballer): { t: number; x: number; y: number; z: number } | null {
     for (const s of this.m.path.points) {
       if (s.y > 2.3) continue;
       if (Math.hypot(s.x - q.x - q.vx * 0.15, s.z - q.z - q.vz * 0.15) <= Math.max(0, s.t - 0.1) * q.top * 0.86 + 0.7) return s;
     }
     return null;
+  }
+
+  /** The flight as seen, drawn on to the keeper's own plane: where it crosses, when, and how old the picture is. */
+  private foresee(p: Footballer, g: Glimpse): { x: number; y: number; t: number; drag: number; late: number; own: number; dz: number; vz: number } | null {
+    const line = this.m.ahead(this.team, 0) === 0 ? 0 : PITCH.length;
+    const vz = g.vz * (line === 0 ? -1 : 1);
+    if (vz < 5) return null;
+    const own = Math.abs(p.z - line);
+    const dz = Math.abs(g.z - line) - own;
+    const t = dz / vz;
+    const late = this.seen.length / 120;
+    if (t < late * 0.5 || t > 1.5) return null;
+    const drag = 1 + 0.012 * vz * t;
+    const tt = t * drag;
+    const y = g.y + g.vy * tt - 4.9 * tt * tt;
+    return { x: g.x + g.vx * tt, y: Math.max(0.12, y < 0 ? -y * 0.3 : y), t, drag, late, own, dz, vz };
   }
 
   /** Is that going in, and can it be reached? */
@@ -182,6 +377,7 @@ export class Guard {
     const near = Math.hypot(g.x - p.x, g.z - p.z);
     // A ball at an attacker's feet within reach: go down on it.
     if (m.carrier && m.carrier.team !== this.team && near < 1.9 && g.y < 0.5 && this.inOwnBox(p)) {
+      if (this.call.kind === 'contain') return;
       if (Math.hypot(b.ballPos.x - m.carrier.x, b.ballPos.z - m.carrier.z) > 0.55 && m.rng.chance((0.25 + p.skill('oneOnOne')) * dt * 7)) this.launch(p, b.ballPos.x + b.ballVel.x * 0.2, 0.2, b.ballPos.z + b.ballVel.z * 0.2, 0.26, 'smother');
       return;
     }
@@ -197,21 +393,15 @@ export class Guard {
         return;
       }
     }
-    if (vz < 5) return;
-    // Extrapolate the flight as seen, to the keeper's own plane.
-    const own = Math.abs(p.z - line);
-    const dz = Math.abs(g.z - line) - own;
-    const t = dz / vz;
-    const late = this.seen.length * dt;
-    if (t < late * 0.5 || t > 1.5) return;
-    const drag = 1 + 0.012 * vz * t;
-    const tt = t * drag;
+    const f = this.foresee(p, g);
+    if (!f) return;
+    const { t, late } = f;
+    const tt = t * f.drag;
     const bend = 1 - 0.4 * clamp(this.settledT / 0.4, 0, 1);
-    let x = g.x + g.vx * tt + this.skew.x * bend * clamp(t * 1.6, 0.25, 1);
-    const y0 = g.y + g.vy * tt - 4.9 * tt * tt;
-    let y = Math.max(0.12, y0 < 0 ? -y0 * 0.3 : y0) + this.skew.y * bend * clamp(t * 1.6, 0.25, 1);
+    let x = f.x + this.skew.x * bend * clamp(t * 1.6, 0.25, 1);
+    let y = f.y + this.skew.y * bend * clamp(t * 1.6, 0.25, 1);
     // Leave what is clearly going wide or over.
-    const gx = g.x + (g.vx * (dz + own) * drag) / vz;
+    const gx = g.x + (g.vx * (f.dz + f.own) * f.drag) / vz;
     if (Math.abs(gx) > GOAL.width / 2 + 0.55 || y > GOAL.height + 0.5) return;
     y = clamp(y, 0.12, 2.45);
     const left = tt - late;
@@ -220,7 +410,7 @@ export class Guard {
     const quick = lerp(REACH.dive[0], REACH.dive[1], p.skill('diving'));
     const need = side < REACH.standing ? 0.12 + Math.max(0, y - 1.2) * 0.12 : 0.1 + (side - 0.45) / quick;
     if (left > need + 0.05 && left > 0.16) {
-      p.toward(x, p.z, 5.2, 0.1);
+      if (!this.led.on || this.led.still) p.toward(x, p.z, 5.2, 0.1);
       return;
     }
     if (side > REACH.maxDive) x = p.x + Math.sign(x - p.x) * REACH.maxDive;
@@ -233,7 +423,7 @@ export class Guard {
   /** The ball is in the area and was not passed back by a team-mate. */
   mayHandle(): boolean {
     const s = this.m.play.pass;
-    return this.inOwnBox(this.m.ball) && !(s && s.team === this.team && !this.m.play.struck) && !(this.m.carrier?.team === this.team);
+    return this.inOwnBox(this.m.ball) && !this.feetOnly && !(s && s.team === this.team && !this.m.play.struck) && !(this.m.carrier?.team === this.team);
   }
 
   private inOwnBox(p: { x: number; z: number }): boolean {
@@ -376,7 +566,7 @@ export class Guard {
     if (h > PITCH.boxDepth - 0.8) p.z = m.zAt(this.team, PITCH.boxDepth - 0.8);
     p.x = clamp(p.x, -PITCH.boxHalf + 0.8, PITCH.boxHalf - 0.8);
     if (h < 0.7) p.z = m.zAt(this.team, 0.7);
-    if (m.controlled(p) && this.holdTime < 6) return;
+    if (m.controlled(p) && this.holdTime < KEEPER.hold) return;
     p.face = { x: p.x, z: m.goalZ(this.team) };
     if (this.holdTime < 0.9 || p.order || act) {
       if (!act) p.toward(clamp(p.x, -9, 9), m.zAt(this.team, 12), 3, 0.4);

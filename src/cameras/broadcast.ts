@@ -10,6 +10,8 @@ export const REPLAY_VIEWS: ReplayView[] = ['main', 'behind', 'low', 'scorer'];
 export type Scene =
   | { kind: 'play'; view: View }
   | { kind: 'setPiece'; view: View; x: number; z: number; yaw: number; low: boolean; /** Goal line of the area a corner goes into. */ box?: number }
+  /** Behind a goalkeeper steered by hand. `out` points up the pitch from that goal. */
+  | { kind: 'keeper'; x: number; z: number; out: number }
   | { kind: 'intro'; t: number }
   | { kind: 'teams'; t: number }
   | { kind: 'person'; head: Vector3; yaw: number }
@@ -154,6 +156,17 @@ export class Broadcast {
         }
         break;
       }
+      case 'keeper': {
+        // Over the shoulder and over the bar, turned a little toward the ball but never swinging round behind it.
+        const dx = ball.x - s.x;
+        const dz = Math.max(4, (ball.z - s.z) * s.out);
+        const a = clamp(Math.atan2(dx, dz) * 0.55, -0.75, 0.75);
+        // High enough that the bar passes below the shoulders; the legs stay clear of the radar at the bottom of the picture.
+        p.set(s.x - Math.sin(a) * 7.6, 5.3, s.z - s.out * Math.cos(a) * 7.6);
+        l.set(lerp(s.x + Math.sin(a) * 6.5, ball.x, 0.3), clamp(ball.y * 0.55 - 0.6, 0, 5), s.z + s.out * Math.cos(a) * 6.5);
+        fov = 54;
+        break;
+      }
       case 'intro': {
         const k = Math.min(1, s.t / 3.2);
         p.set(52 - 24 * k, 26 - 12 * k, 108 - 46 * k);
@@ -199,7 +212,7 @@ export class Broadcast {
       }
     }
     if (cut && field) this.side = a.attack;
-    if (field && !cut) {
+    if ((field || s.kind === 'keeper') && !cut) {
       this.look.set(this.aim[0]!.to(l.x, EASE.look, dt), this.aim[1]!.to(l.y, EASE.look, dt), this.aim[2]!.to(l.z, EASE.look, dt));
       this.pos.set(this.dolly[0]!.to(p.x, EASE.dolly, dt), this.dolly[1]!.to(p.y, EASE.dolly, dt), this.dolly[2]!.to(p.z, EASE.dolly, dt));
       this.fov = this.lens.to(fov, EASE.lens, dt);

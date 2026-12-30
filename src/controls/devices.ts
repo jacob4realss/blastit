@@ -55,6 +55,8 @@ class FieldSlot {
   readonly edges: { button: FootballButton; down: boolean; t: number }[] = [];
   /** A flick of the skill stick asked for by an on-screen button: direction and time left, seconds. */
   flick = { x: 0, y: 0, left: 0 };
+  /** What right and up mean on the grass for the stick as it is held now, and how it was held when that was settled. */
+  readonly frame = { right: { x: 0, z: -1 }, up: { x: -1, z: 0 }, x: 0, y: 0 };
   shape: FootballInput['shape'] = null;
 }
 
@@ -169,6 +171,14 @@ export class Devices {
     let y = (this.settings.invertY ? -s.left.y : s.left.y) || a('moveUp') - a('moveDown');
     const l = Math.hypot(x, y);
     if (l > 1) (x /= l), (y /= l);
+    // The picture has cut to another side with the stick held: it goes on meaning the same way on the grass until it is moved.
+    const was = f.frame;
+    if (l < 0.2 || was.up.x * up.x + was.up.z * up.z > 0.7 || (x * was.x + y * was.y) / (Math.min(1, l) * Math.hypot(was.x, was.y) || 1) < 0.8) {
+      Object.assign(was.right, right);
+      Object.assign(was.up, up);
+      was.x = x;
+      was.y = y;
+    }
     let u = s.right.x || a('skillRight') - a('skillLeft');
     let v = s.right.y || a('skillUp') - a('skillDown');
     if (f.flick.left > 0) {
@@ -179,7 +189,7 @@ export class Devices {
     const { shape } = f;
     // It belongs to one press only.
     if (edges.some((e) => !e.down && KICKS.has(e.button))) f.shape = null;
-    return { shape, mx: right.x * x + up.x * y, mz: right.z * x + up.z * y, rx: right.x * u + up.x * v, rz: right.z * u + up.z * v, held: f.held, edges };
+    return { shape, mx: was.right.x * x + was.up.x * y, mz: was.right.z * x + was.up.z * y, rx: right.x * u + up.x * v, rz: right.z * u + up.z * v, held: f.held, edges };
   }
 
   pointerButton(down: boolean, t: number): void {

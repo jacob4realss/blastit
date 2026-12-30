@@ -10,6 +10,8 @@ import type { FootballMatch } from './match';
 const SHOTS: KickType[] = ['shot', 'finesse', 'chip', 'powerShot'];
 export const isShot = (t: KickType): boolean => SHOTS.includes(t);
 const LOFT: Partial<Record<KickType, number>> = { loftedThrough: 0.4, lob: 0.55, cross: 0.5, highCross: 0.8, drivenCross: 0.24, clear: 0.72 };
+/** Speed left when a ball along the ground gets there, m/s. */
+const arrival = (t: KickType, power: number): number => (t === 'driven' || t === 'lowCross' ? 11.5 : t === 'through' ? 5.5 : lerp(8, 10.5, power));
 const windup = (t: KickType): number => (t === 'throw' ? KICK.windup.throw : isShot(t) ? KICK.windup.shot : LOFT[t] ? KICK.windup.lob : KICK.windup.pass);
 
 export interface PassRecord {
@@ -321,6 +323,7 @@ export class Play {
   /** Team-mates leave a pass meant for somebody else. */
   private lets(p: Footballer): boolean {
     const s = this.pass;
+    if (p.leave) return true;
     if (this.shot && this.shot.by.team === p.team && this.m.time - this.shot.t < 1.2) return true;
     if (!s || s.team !== p.team || s.to === null || s.to === p || p.order || this.m.controlled(p)) return false;
     // Only while it really is on its way there.
@@ -705,8 +708,8 @@ export class Play {
 
   // --- Striking ------------------------------------------------------------------------------------
 
-  /** Who a pass in this direction and strength is probably for. */
-  pickMate(p: Footballer, o: Pick<Order, 'type' | 'dx' | 'dz' | 'power'>, spread = 0.95): Footballer | null {
+  /** Who a pass in this direction and strength is probably for. A person means the one they point at, whatever stands in the way. */
+  pickMate(p: Footballer, o: Pick<Order, 'type' | 'dx' | 'dz' | 'power'>, spread = 0.95, person = false): Footballer | null {
     const { m } = this;
     const long = LOFT[o.type] !== undefined;
     const want = long ? lerp(18, 52, o.power) : lerp(9, 36, o.power);
@@ -720,7 +723,7 @@ export class Play {
       if (d < 2.5) continue;
       const a = Math.abs(angleDiff(Math.atan2(dx, dz), Math.atan2(o.dx, o.dz)));
       if (a > spread) continue;
-      const score = a * 1.6 + Math.abs(d - want) / (long ? 40 : 26) + this.risk(p, dx / d, dz / d, d) * (long ? 0.1 : 0.45) + (this.wouldBeOffside(q) ? 0.35 : 0);
+      const score = a * (person ? 2.6 : 1.6) + Math.abs(d - want) / (long ? 40 : 26) + this.risk(p, dx / d, dz / d, d) * (person ? 0.08 : long ? 0.1 : 0.45) + (this.wouldBeOffside(q) ? (person ? 0.2 : 0.35) : 0);
       if (score < s) (s = score), (best = q);
     }
     return best;
@@ -854,6 +857,21 @@ export class Play {
     this.setBall(p, sol.velocity, sol.spin, o.type);
   }
 
+  /** Where a pass of this kind and a team-mate who keeps running will come together. */
+  meeting(from: { x: number; z: number }, type: KickType, power: number, mate: Footballer, hands = false): { x: number; z: number } {
+    const loft = LOFT[type];
+    const arrive = arrival(type, power);
+    const flight = (d: number) => (hands ? d / 11 : loft ? 0.35 + d / (type === 'loftedThrough' ? 23 : 21) : groundPass(d, arrive).time);
+    const room = type === 'through' || type === 'loftedThrough' ? lerp(3, 11, power) * this.m.dir[mate.team] : 0;
+    let { x, z } = mate;
+    for (let i = 0; i < 3; i++) {
+      const t = flight(Math.hypot(x - from.x, z - from.z));
+      x = mate.x + mate.vx * t * 0.85;
+      z = mate.z + mate.vz * t * 0.85 + room;
+    }
+    return { x, z };
+  }
+
   /** Passes, crosses, clearances and throws. */
   private deliver(p: Footballer, o: Order, from: Vector3, header: boolean, hands: boolean, trouble: number): void {
     const { m } = this;
@@ -866,21 +884,9 @@ export class Play {
     const reachOf = loft ? lerp(16, 50, o.power) : lerp(8, 34, o.power);
     let x = p.x + o.dx * reachOf;
     let z = p.z + o.dz * reachOf;
-    const arrive = type === 'driven' || type === 'lowCross' ? 11.5 : type === 'through' ? 5.5 : lerp(8, 10.5, o.power);
-    const flight = (d: number) => (hands ? d / 11 : loft ? 0.35 + d / (type === 'loftedThrough' ? 23 : 21) : groundPass(d, arrive).time);
+    const arrive = arrival(type, o.power);
     if (o.spot) ({ x, z } = o.spot);
-    else if (mate) {
-      x = mate.x;
-      z = mate.z;
-      const through = type === 'through' || type === 'loftedThrough';
-      const gx = m.dir[team];
-      for (let i = 0; i < 3; i++) {
-        const t = flight(Math.hypot(x - from.x, z - from.z));
-        const room = through ? lerp(3, 11, o.power) : 0;
-        x = mate.x + mate.vx * t * 0.85;
-        z = mate.z + mate.vz * t * 0.85 + gx * room;
-      }
-    }
+    else if (mate) ({ x, z } = this.meeting(from, type, o.power, mate, hands));
     if (type === 'clear' && !o.spot) {
       x = p.x + o.dx * 42;
       z = p.z + o.dz * 42;
@@ -898,7 +904,7 @@ export class Play {
     let velocity: Vector3;
     let spin: Vector3;
     if (hands) {
-      ({ velocity, spin } = solveLob(from, target.setY(0.5), clamp(0.62 - d * 0.012, 0.22, 0.6), new Vector3(4, 0, 0), lerp(13, 19, p.skill('strength'))));
+      ({ velocity, spin } = solveLob(from, target.setY(0.5), o.flat ? 0.14 : clamp(0.62 - d * 0.012, 0.22, 0.6), new Vector3(4, 0, 0), lerp(13, 19, p.skill('strength')) + (o.flat ? 5 : 0)));
     } else if (header) {
       ({ velocity, spin } = solveLob(from, target, type === 'clear' ? 0.6 : 0.12, new Vector3(), type === 'clear' ? 15 : 13));
     } else if (loft) {
