@@ -1,5 +1,5 @@
 import { clamp, lerp } from '../utils/math';
-import { MOVE, PITCH, TACTICS } from './config';
+import { LEVELS, LOOSE, MOVE, PITCH, TACTICS } from './config';
 import { type Footballer, type KickType, type Order, type Side } from './footballer';
 import { FREEDOM } from './formations';
 import type { FootballMatch } from './match';
@@ -63,6 +63,11 @@ export class TeamBrain {
 
   private get plan() {
     return TACTICS[this.m.tactic[this.team]];
+  }
+
+  /** 0 from Professional up, 1 for a Beginner: how loosely a side marks, covers, presses and moves. Judgement only; nobody runs or kicks differently for it. */
+  private get green(): number {
+    return clamp((LEVELS.professional.mind - this.m.tuning(this.team).mind) / (LEVELS.professional.mind - LEVELS.beginner.mind), 0, 1);
   }
 
   /** Somebody of this side now has the ball. */
@@ -238,7 +243,7 @@ export class TeamBrain {
     const c = m.carrier;
     const danger = m.active((1 - this.team) as Side).filter((q) => !q.keeper && q !== c).sort((p, q) => Math.hypot(p.x, p.z - own) - Math.hypot(q.x, q.z - own));
     const deep = m.ahead(this.team, b.z) < 45;
-    for (const q of danger.slice(0, deep ? 6 : 3)) {
+    for (const q of danger.slice(0, Math.round((deep ? 6 : 3) * (1 - LOOSE.marked * this.green)))) {
       let best: Footballer | null = null;
       let s = deep ? 10 : 6;
       for (const p of free) {
@@ -311,7 +316,7 @@ export class TeamBrain {
         this.idea.set(p, { x: lerp(p.x, c.x, 0.36), z: lerp(p.z, c.z, 0.36), until: now + 0.9 });
         return;
       }
-      if (front && running < 4 && p.stamina > 0.25 && ball > 28 && m.ahead(this.team, p.z) > line - 14 && line < 92 && m.rng.chance(this.lean(p).runs * (0.25 + 0.5 * p.skill('attackingPositioning')) * (0.6 + this.plan.direct * 0.8) * (0.6 + level * 0.6))) {
+      if (front && running < 4 && p.stamina > 0.25 && ball > 28 && m.ahead(this.team, p.z) > line - 14 && line < 92 && m.rng.chance(this.lean(p).runs * (0.25 + 0.5 * p.skill('attackingPositioning')) * (0.6 + this.plan.direct * 0.8) * (0.6 + level * 0.6) * (1 - LOOSE.runs * this.green))) {
         p.run = 1.7;
         running++;
         const inside = -Math.sign(p.x || 1) * m.rng.range(0, Math.min(9, Math.abs(p.x)));
@@ -466,7 +471,7 @@ export class TeamBrain {
         const v = this.worthFor(q) * (1 - l / 40);
         if (v > best) (best = v), (threat = q);
       }
-      if (threat) {
+      if (threat && this.green < 0.5) {
         const l = Math.hypot(threat.x - b.x, threat.z - b.z) || 1;
         const f = Math.min(off, l * 0.5);
         x = lerp(x, b.x + ((threat.x - b.x) / l) * f, 0.45);
@@ -484,7 +489,7 @@ export class TeamBrain {
       const gx = -q.x;
       const gz = own - q.z;
       const d = Math.hypot(gx, gz) || 1;
-      const tight = ballAhead < 24 ? 1.7 : ballAhead < 35 ? 2.6 : 4;
+      const tight = (ballAhead < 24 ? 1.7 : ballAhead < 35 ? 2.6 : 4) + LOOSE.marking * this.green;
       const mx = q.x + (gx / d) * tight + (b.x - q.x) * 0.06;
       const mz = q.z + (gz / d) * tight;
       const w = ballAhead < 26 ? 0.88 : 0.55;
@@ -513,13 +518,13 @@ export class TeamBrain {
     const goalSide = m.ahead(this.team, p.z) < m.ahead(this.team, b.z) + 0.3;
     if (d > 4.5 || !goalSide) {
       const t = clamp(d / 8, 0, 1);
-      p.toward(b.x + v.x * t * 0.7 + (gx / g) * 1.2, b.z + v.z * t * 0.7 + (gz / g) * 1.2, p.top, 0.1);
-      p.sprint = true;
+      p.toward(b.x + v.x * t * 0.7 + (gx / g) * 1.2, b.z + v.z * t * 0.7 + (gz / g) * 1.2, p.top * (1 - LOOSE.urgency * this.green), 0.1);
+      p.sprint = this.green < 0.5;
     } else {
       // Nobody behind: give ground and wait for help instead of diving in.
       const last = !m.active(this.team).some((q) => q !== p && !q.keeper && Math.hypot(q.x - p.x, q.z - p.z) < 14 && m.ahead(this.team, q.z) < m.ahead(this.team, p.z) + 1);
       this.alone = last;
-      const gap = lerp(2.6, 1.5, intensity) + (last ? 0.5 : 0) + 0.12 * Math.max(0, c.speed - 5) - 0.9 * clamp((Math.hypot(b.x - c.x, b.z - c.z) - 0.8) * 2, 0, 1);
+      const gap = lerp(2.6, 1.5, intensity) + LOOSE.gap * this.green + (last ? 0.5 : 0) + 0.12 * Math.max(0, c.speed - 5) - 0.9 * clamp((Math.hypot(b.x - c.x, b.z - c.z) - 0.8) * 2, 0, 1);
       p.toward(b.x + v.x * 0.25 + (gx / g) * gap, b.z + v.z * 0.25 + (gz / g) * gap, clamp(c.speed + 1.2, 3.2, MOVE.fastJockey), 0.05);
       p.face = { x: b.x, z: b.z };
       p.jockey = true;
@@ -591,11 +596,11 @@ export class TeamBrain {
       this.go(p, 1);
       return;
     }
-    p.think = 0.09 + m.rng.next() * 0.04;
+    p.think = 0.09 + m.rng.next() * 0.04 + LOOSE.dwell * this.green;
     const tune = m.tuning(this.team);
     const press = m.pressure(p);
     const here = this.worth(p.x, p.z);
-    const noise = () => m.rng.gauss(2) * (1.05 - tune.mind) * 0.05;
+    const noise = () => m.rng.gauss(2) * ((1.05 - tune.mind) * 0.05 + LOOSE.choice * this.green);
     const heat = clamp((3.2 - press) / 3.2, 0, 1);
     const lean = this.lean(p);
     let best: Option = { kind: 'dribble', value: -1, type: 'pass', power: 0, dx: 0, dz: 1, mate: null, spot: null, aim: null };

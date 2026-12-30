@@ -21,7 +21,7 @@ const WHO: Record<Who, [string, string]> = {
   local: ['Player v player', 'Shared screen, two controllers or one and the keyboard'],
   watch: ['Computer v computer', 'Sit back and watch'],
 };
-const form = { who: 'cpu' as Who, side: 0 as Side, formations: ['4-3-3', '4-3-3'] as [FormationName, FormationName], level: 'semiPro' as Level, added: 0, first: 'toss' as 'toss' | 'home' | 'away' };
+const form = { who: 'cpu' as Who, side: 0 as Side, formations: ['4-3-3', '4-3-3'] as [FormationName, FormationName], level: 'amateur' as Level, added: 0, first: 'toss' as 'toss' | 'home' | 'away' };
 const seed = () => (crypto.getRandomValues(new Uint32Array(1))[0] ?? 1) >>> 0;
 const onOff = [{ label: 'On', value: true }, { label: 'Off', value: false }] as const;
 let last: FootballOptions | null = null;

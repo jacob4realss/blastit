@@ -118,6 +118,28 @@ export const screens = {
         vol('Crowd', 'crowd'),
         vol('Effects', 'effects'),
         vol('Interface', 'interface'),
+        { type: 'button', label: 'Credits', note: 'Recorded movement, bodies, typeface and code by others', run: () => screens.credits(g, here) },
+      ],
+    });
+  },
+
+  /** What others made. 100STYLE is CC BY 4.0, so its credit has to travel with the game. */
+  credits(g: G, back: () => void): void {
+    const p = (...t: string[]): Item => ({ type: 'node', node: el('p.note', {}, t.join(' ')) });
+    g.menu.open({
+      id: 'credits',
+      title: 'Credits',
+      wide: true,
+      back,
+      items: [
+        { type: 'heading', label: 'Recorded movement' },
+        p('100STYLE dataset by Ian Mason, Sebastian Starke and Taku Komura, zenodo.org/records/8127870, licensed under CC BY 4.0 (creativecommons.org/licenses/by/4.0). Takes were cut, averaged, mirrored and fitted to other bodies.'),
+        p('The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217. BVH conversion by Bruce Hahne.'),
+        { type: 'heading', label: 'Bodies, skin and hair' },
+        p('Built from the MakeHuman system assets, CC0.'),
+        { type: 'heading', label: 'Typeface and code' },
+        p('Archivo by Omnibus-Type, SIL Open Font License 1.1. three.js, MIT. Rapier by Dimforge, Apache License 2.0.'),
+        p('Teams, players and sponsors are invented.'),
       ],
     });
   },

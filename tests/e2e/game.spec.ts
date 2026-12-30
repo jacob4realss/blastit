@@ -105,6 +105,18 @@ test('the right stick dives the way the goalkeeper player sees it', async ({ pag
   expect(x.still).toBe(true); // a committed dive cannot be reversed
 });
 
+test('the credits the recordings ask for are in the game', async ({ page }) => {
+  await page.goto('/?debug&quality=low&nointro');
+  await expect(page).toHaveTitle('ready', { timeout: 60_000 });
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: /^Credits/ }).click();
+  await expect(page.locator('.panel')).toContainText('100STYLE');
+  await expect(page.locator('.panel')).toContainText('CC BY 4.0');
+  await expect(page.locator('.panel')).toContainText('mocap.cs.cmu.edu');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
+});
+
 test('unplugging pauses, and remapped controls survive a reload', async ({ page }) => {
   await open(page, 'mode=practice');
   await plugIn(page);

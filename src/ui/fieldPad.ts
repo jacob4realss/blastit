@@ -170,7 +170,8 @@ export class FieldPad {
     if (this.editing) return;
     this.release();
     const s = this.settings;
-    const bar = el('div.arrange', {}, el('p', {}, 'Drag the controls to where your thumbs rest.'), el('button', { type: 'button', class: 'tb', onclick: () => (Object.assign(s.at, defaultTouch().at), this.apply(s)) }, 'Reset'), el('button', { type: 'button', class: 'tb go', onclick: () => finish() }, 'Done'));
+    const key = (label: string, cls: string, run: () => void) => el('button', { type: 'button', class: cls, onclick: run }, label);
+    const bar = el('div.arrange', {}, el('p', {}, 'Drag the controls to where your thumbs rest.'), key('Reset', 'tb', () => (Object.assign(s.at, defaultTouch().at), this.apply(s))), key('Done', 'tb go', () => finish()));
     const nodes: [Spot, HTMLElement][] = [['stick', this.stick.base], ...[...this.buttons].map(([k, v]) => [k, v.b] as [Spot, HTMLElement])];
     const off = new AbortController();
     for (const [spot, n] of nodes) {

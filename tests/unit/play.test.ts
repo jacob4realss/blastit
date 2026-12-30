@@ -211,3 +211,32 @@ describe('automatic quality', () => {
     expect(guessQuality({ ...m, gpu: 'ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)' })).toBe('high');
   });
 });
+
+describe('level', () => {
+  it('a weaker computer team gives the player on the ball more room, and is no slower for it', () => {
+    const room = (level: 'beginner' | 'professional') => {
+      const m = make({ players: [0, null], drill: 'free', level });
+      m.begin();
+      const p = m.humans[0]!.player;
+      for (const q of m.teams[0]) q.out = q !== p;
+      p.place(0, 60, Math.PI);
+      m.world.resetBall(new Vector3(0, 0.11, 59.4));
+      m.world.launch(new Vector3(), new Vector3());
+      m.carrier = p;
+      const foes = m.teams[1].filter((q) => !q.keeper);
+      foes.forEach((q, i) => ((q.out = i > 1), q.place(i ? 6 : 0, 48 - i * 4, 0)));
+      const { top } = foes[0]!; // fresh: it falls a little with running
+      let sum = 0;
+      let n = 0;
+      for (let i = 0; i < 120 * 3 && m.carrier === p; i++) {
+        m.tick([idleFootball(), idleFootball()]);
+        if (i > 120 * 1.4) (sum += Math.min(...foes.filter((q) => !q.out).map((q) => Math.hypot(q.x - m.ball.x, q.z - m.ball.z)))), n++;
+      }
+      return { gap: sum / Math.max(1, n), top };
+    };
+    const easy = room('beginner');
+    const hard = room('professional');
+    expect(easy.gap).toBeGreaterThan(hard.gap + 0.4);
+    expect(easy.top).toBe(hard.top);
+  });
+});

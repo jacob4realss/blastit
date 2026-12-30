@@ -5,6 +5,7 @@ import type { Level } from './football/config';
 import { defaultFootball, type Drill } from './football/match';
 import type { Mode } from './gameplay/match';
 import { WEATHERS, type WeatherName } from './rendering/environment';
+import { sureTaps } from './ui/dom';
 
 const view = document.getElementById('view')!;
 const ui = document.getElementById('ui')!;
@@ -20,6 +21,7 @@ const fail = (message: string) => {
 
 if (!document.createElement('canvas').getContext('webgl2')) fail('This browser has no WebGL 2. Turn on hardware acceleration or use a current version of Chrome, Edge, Firefox or Safari.');
 else {
+  sureTaps();
   const game = new Game(view, ui);
   const quality = query.get('quality');
   if (quality) game.settings.quality = quality as typeof game.settings.quality;

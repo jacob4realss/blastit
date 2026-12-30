@@ -122,6 +122,20 @@ export const LEVELS: Record<Level, LevelTuning> = {
   elite: { label: 'Elite', delay: 0.12, mind: 0.97, error: 0.88, press: 1 },
 };
 
+/** What inexperience does to a computer team, in full at Beginner and fading to nothing at Professional. */
+export const LOOSE = {
+  /** Share of dangerous opponents left without a marker, and metres further from the rest. */
+  marked: 0.5,
+  marking: 2.8,
+  /** Metres more given to the player on the ball, and share of the run toward them not made. */
+  gap: 1.5,
+  urgency: 0.2,
+  /** Seconds longer on the ball between thoughts, error in weighing up choices, share of forward runs not made. */
+  dwell: 0.3,
+  choice: 0.06,
+  runs: 0.5,
+} as const;
+
 export type Mentality = 0 | 1 | 2 | 3 | 4;
 export const MENTALITY = ['Ultra defensive', 'Defensive', 'Balanced', 'Attacking', 'Ultra attacking'] as const;
 export const TACTICS = {

@@ -27,7 +27,7 @@ Player against computer, two players on one screen, or computer against computer
 | D-pad | tactics | tactics | 1 to 4 | |
 | Touchpad / V | camera | camera | V | V |
 
-On a phone: left thumb moves (drag past the rim to sprint), buttons on the right; swipe the picture for skills.
+On a phone the match is played with the phone on its side; the game asks you to turn it. Left thumb moves (drag past the rim to sprint), buttons on the right; swipe the picture for skills.
 
 Shooting has no ring: holding sets the power, the stick picks the side. Match controls can be remapped in Settings.
 
@@ -62,4 +62,5 @@ Settings > Picture > Weather: Dry, Damp, Heavy rain or Thunderstorm. It changes 
 Everything can be remapped in Settings. F3 opens diagnostics.
 
 The earlier BlastIt game is kept, unmodified, in `legacy/blastit` (`npm run legacy`).
+Running and standing are built from recorded people (CMU and 100STYLE); credits are in Settings > Credits and [docs/ASSETS.md](docs/ASSETS.md).
 See [DEVELOPMENT.md](DEVELOPMENT.md) for status, [docs/SYSTEMS.md](docs/SYSTEMS.md) for the graphics and animation systems, and [CLAUDE.md](CLAUDE.md) for the rules of the codebase.

@@ -171,3 +171,28 @@ test('a finger that slides changes the kick, and the buttons can be moved', asyn
   // The browser turns a tap into a click a moment later.
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('penalty-sim.settings.v1') ?? 'null')?.field.touch.at.shoot[0] ?? 0)).toBeGreaterThan(30);
 });
+
+test('a tap in a menu counts once, also straight after a drag', async ({ page }) => {
+  await open(page, 'football=free&seed=3');
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', pts: [number, number][]) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
+  await page.evaluate(() => (window as any).run(1));
+  await page.evaluate(() => (window as any).game.togglePause());
+  const row = page.locator('.items button', { hasText: 'Passing help' }).first();
+  await page.getByRole('button', { name: 'Settings' }).tap();
+  await row.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(300);
+  const said = row.locator('output');
+  await expect(said).toHaveText('Assisted');
+  await row.tap();
+  await expect(said).toHaveText('Semi');
+  await page.waitForTimeout(400);
+  await expect(said).toHaveText('Semi');
+  await page.getByRole('button', { name: 'Back' }).tap();
+  await expect(page.getByRole('heading', { name: 'Paused' })).toBeVisible();
+  await touch('touchStart', [[120, 340]]);
+  await touch('touchMove', [[190, 300]]);
+  await touch('touchEnd', []);
+  await page.getByRole('button', { name: 'Resume' }).tap();
+  await expect(page.locator('.panel')).toHaveCount(0);
+});

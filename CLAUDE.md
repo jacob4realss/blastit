@@ -4,7 +4,7 @@ Two games in one: the penalty shootout and the eleven-a-side Kick Off match (wit
 
 ## Rules that must not be broken
 - Outcomes come from physics. Never decide a goal or save in advance, never move the ball by script after launch, never pull an off-target aim back on target.
-- Kick Off: no composure ring in open play; two halves of exactly 90 real seconds with a clock 30 times as fast; the clock stops whenever play is stopped. Computer players and goalkeepers never read a person's input, power or aim, obey the same speeds and ball physics, and difficulty changes only their judgement and reaction. `tests/unit/football.test.ts` guards this.
+- Kick Off: no composure ring in open play; two halves of exactly 90 real seconds with a clock 30 times as fast; the clock stops whenever play is stopped, and a half ends only once a pending penalty has been taken. Computer players and goalkeepers never read a person's input, power or aim, obey the same speeds and ball physics, and difficulty changes only their judgement and reaction. `tests/unit/football.test.ts` guards this.
 - The goalkeeper AI receives only `KeeperView` (visible bodies and ball, own memory). Never aim, power, inputs or the shot's target. `tests/unit/penalty.test.ts` guards this.
 - A committed dive is irreversible. No guaranteed saves.
 - Input at or after contact never affects the ball.
@@ -14,7 +14,8 @@ Two games in one: the penalty shootout and the eleven-a-side Kick Off match (wit
 - `football/`, `gameplay/`, `goalkeeper/`, `physics/`, `animation/` never import from `rendering/`, `stadium/`, `audio/`, `ui/`, `cameras/`. Visuals read state and never change it.
 - Weather and effects follow the simulation's `ground`, `contact` and `strike` events and never feed back into it. No lightning between READY and the end of the flight.
 - No canvas `filter`: slow, and absent in Safari.
-- Tunables live in `src/core/config.ts`.
+- Tunables live in `src/core/config.ts` and, for the match, `src/football/config.ts`.
+- The credits for 100STYLE (CC BY 4.0) and CMU stay under Settings > Credits. Recordings themselves are not committed.
 - Original or licensed material only: fictional teams, players and sponsors; no FIFA or club assets. Record each asset in `docs/ASSETS.md`. The MakeHuman shoe texture carries a real logo; do not use it.
 - Reference projects are for study. basicfootball is all rights reserved; soccer.io and BlastIt ship no licence file.
 - Never claim something works without running it. Mark placeholders as placeholders.
@@ -39,6 +40,9 @@ Goal line z = 0, pitch +z, net -z, spot z = 11, up +y. +x is the shooter's right
     npm run release                       # single-file game and source zip in release/ (not committed)
     node tools/sim/run.mjs tools/sim/net.ts 40 1     # net containment
     node tools/play.mjs "<query>" out 'js step'      # drive the game, one screenshot per step
+    node tools/moves.mjs <dir> [names]                                  # film single movements close up as strips; URL= picks another build
+    node tools/sim/run.mjs tools/sim/person.ts good 24 amateur          # a decent scripted player against one level
+    node tools/sim/run.mjs tools/sim/dribble.ts                         # touches, turns and lost balls by pace (slide.ts: boot travel per step)
     /viewer.html?who=0&strip=kick&t=-0.6:0.4:8       # animation contact sheets
 
 Query options: `debug` (exposes `window.game`), `football=cpu|watch|local|free|passing|shooting|freeKicks|corners`, `level`, `mode`, `seed`, `timing=classic`, `quality`, `weather=dry|damp|rain|storm`, `nointro`, `noreplay`.
