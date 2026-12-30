@@ -34,6 +34,13 @@ const S = {
   back: { from: 1, to: 3.2, stick: 't=>[0,-0.4]', act: "(m,q)=>{q.start('fall',2.1,0,q.yaw,{style:'back'})}", actAt: 1, side: 1.4, ball: [6, 8] },
   chest: { from: 0.35, to: 1.35, stick: 't=>[0,0]', air: [[0, 1.4, -9], [0, 4.6, 9.4]], side: 1.2, ball: [0, 0] },
   receive: { from: 0.5, to: 1.4, stick: 't=>[0,0]', air: [[-1, 0.11, -9], [1.2, 0, 11]], side: 1.2, ball: [0, 0] },
+  // The goalkeeper of the far side, with the person's player taking the shot from `at`.
+  setHop: { from: 0.12, to: 0.62, keeper: [0, 15], stick: 't=>[0,0]', aim: '{x:.02,y:.4}', side: 0.5 },
+  keeperDive: { from: 0.42, to: 1.5, keeper: [2, 17], stick: 't=>[0,0]', aim: '{x:.72,y:.62}', side: 0.35, wide: 1.5 },
+  keeperLow: { from: 0.42, to: 1.5, keeper: [2, 17], stick: 't=>[0,0]', aim: '{x:-.7,y:.08}', side: 0.35, wide: 1.5 },
+  reflex: { from: 0.1, to: 0.62, keeper: [0, 40], stick: 't=>[0,0]', air: [[1.35, 1.0, 7.5], [-0.9, 2.2, -20]], side: 0.4 },
+  footSave: { from: 0.1, to: 0.62, keeper: [0, 40], stick: 't=>[0,0]', air: [[-1.2, 0.11, 7.5], [0.9, 0.4, -20]], side: 0.4 },
+  claim: { from: 0.4, to: 1.7, keeper: [30, 20], stick: 't=>[0,0]', air: [[12, 0.8, 7], [-9.6, 9.2, -4.2]], side: 0.6 },
   slide: { from: 0.95, to: 2.5, stick: 't=>[0,-0.9]', hold: "t=>t>1&&t<1.1?['square']:[]", side: 1.2, ball: [0.2, -9.5], foe: true },
 };
 const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
@@ -58,10 +65,10 @@ await p.evaluate(() => {
   k.cam.update = (...a) => {
     was(...a);
     if (!film.on) return;
-    const q = k.match.humans[0].player;
+    const q = film.who ?? k.match.humans[0].player;
     const c = st.camera;
     const yaw = film.fixed ?? q.yaw;
-    const d = 6.2;
+    const d = 6.2 * (film.wide ?? 1);
     c.position.set(q.x + Math.sin(yaw + film.a) * d, 1.35, q.z + Math.cos(yaw + film.a) * d);
     c.lookAt(q.x, 0.93, q.z);
     c.fov = 26;
@@ -95,12 +102,24 @@ await p.evaluate(() => {
     m.all.forEach((o) => o !== q && (o.out = true));
     q.place(4, 60, Math.PI);
     const foe = m.teams[1][9];
+    film.who = null;
+    film.wide = s.wide;
+    if (s.keeper) {
+      const gk = (film.who = m.keeperOf(1));
+      gk.out = false;
+      gk.place(0, 1.3, 0);
+      m.guards[1].reset();
+      q.place(s.keeper[0], s.keeper[1], Math.PI);
+      s = { ...s, ball: [0, 0], act: s.aim ? `(m,q)=>{m.carrier=q;q.order={type:'shot',power:.55,dx:0,dz:-1,target:null,spot:null,aim:${s.aim},human:true,life:2}}` : null, actAt: 0.02 };
+      s.base = s.air ? [gk.x, gk.z] : [q.x, q.z - 0.5];
+    }
+    const [bx, bz] = s.base ?? [4, 60];
     if (s.foe) (foe.out = false), foe.place(4 + s.ball[0], 60 + s.ball[1] + 0.5, Math.PI);
     const V = m.world.ballPos.clone();
-    m.world.resetBall(V.set(4 + s.ball[0], 0.11, 60 + s.ball[1]).clone());
+    m.world.resetBall(V.set(bx + s.ball[0], 0.11, bz + s.ball[1]).clone());
     m.world.launch(V.set(0, 0, 0).clone(), V.clone());
     if (s.air) {
-      m.world.resetBall(V.set(q.x + s.air[0][0], s.air[0][1], q.z + s.air[0][2]).clone());
+      m.world.resetBall(V.set((s.base ? bx : q.x) + s.air[0][0], s.air[0][1], (s.base ? bz : q.z) + s.air[0][2]).clone());
       m.world.launch(V.set(...s.air[1]).clone(), V.set(0, 0, 0).clone());
     }
     film.act = s.act ? { at: s.actAt, go: eval(s.act) } : null;

@@ -79,7 +79,7 @@ vec3 turf(vec2 p, vec2 to){
   // Slightly uneven growth, never blotches.
   c*=0.86+0.16*big+0.12*mid;
   // Tufts, seen from the stands as a fine grain running with the mower.
-  c*=0.80+0.40*texture2D(uNoise,p*vec2(0.62,0.34)).r;
+  c*=0.87+0.26*texture2D(uNoise,p*vec2(0.62,0.34)).r;
   c=mix(c,c*vec3(1.22,1.06,0.80),smoothstep(0.54,0.80,texture2D(uNoise,p*0.047+0.71).r)*0.4);
   c=mix(c,c*vec3(0.84,0.94,0.92),smoothstep(0.55,0.78,texture2D(uNoise,p*0.083+0.11).r)*0.35);
   // Straw showing where boots go most: goalmouth, spot, the way between.
