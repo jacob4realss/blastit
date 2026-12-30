@@ -175,6 +175,7 @@ export class Game {
     this.attach(spot);
     this.hud.root.hidden = false;
     this.hud.root.classList.add('single');
+    this.matchHud.film('spot');
     this.casting = 'penalty';
     const team = m.restart!.team;
     void this.stage.cast(spot.teams[team], spot.teams[team].takers[0]!, spot.teams[1 - team]!).then(() => this.casting === 'penalty' && (this.casting = null));

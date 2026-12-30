@@ -31,7 +31,7 @@ export class MatchHud {
 
   constructor() {
     const board = el('div.mboard', {}, el('span.t0', {}, this.badges[0], this.names[0]), el('span.sc', {}, this.score[0], el('s', {}, '–'), this.score[1]), el('span.t1', {}, this.names[1], this.badges[1]), el('span.ck', {}, this.clock, this.half));
-    this.root.append(board, this.notice, this.side, this.cards[0]!.root, this.cards[1]!.root, this.radar, this.hints);
+    this.root.append(board, el('div.rep', {}, 'Replay'), this.notice, this.side, this.cards[0]!.root, this.cards[1]!.root, this.radar, this.hints);
   }
 
   setMatch(m: FootballMatch): void {
@@ -48,6 +48,11 @@ export class MatchHud {
     this.notice.classList.remove('on');
     this.sheet(null);
     this.drawn = -1;
+  }
+  /** What is on show besides the score: everything, a film shot, a replay, or a penalty with its own overlay. */
+  film(kind: '' | 'film' | 'replay' | 'spot'): void {
+    if (this.root.dataset.film !== kind) this.root.dataset.film = kind;
+    if (kind === 'spot') this.notice.classList.remove('on'), this.setHints('');
   }
   hide(): void {
     this.root.hidden = true;

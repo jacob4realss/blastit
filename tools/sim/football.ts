@@ -60,7 +60,6 @@ export async function main(argv: string[]) {
       }
     }
     const [a, b] = m.stats;
-    if (argv.includes('why')) console.log(JSON.stringify((globalThis as any).WHY));
     const line = (s: typeof a) => `${s.goals}g ${s.shots}sh ${s.onTarget}on ${s.blocked}bl ${s.passes}p ${Math.round((100 * s.completed) / Math.max(1, s.passes))}% tk${s.tackles} int${s.interceptions} sv${s.saves} c${s.corners} off${s.offsides} f${s.fouls} y${s.yellows} r${s.reds}`;
     console.log(`#${seed + i} ${a.goals}-${b.goals} real ${m.time.toFixed(0)}s | ${line(a)} | ${line(b)} | poss ${Math.round((100 * a.possession) / (a.possession + b.possession))}% still ${worstStill.toFixed(1)} stuck ${worstStuck.toFixed(1)} crowd ${(crowd / live).toFixed(1)} touch ${runs} ctl ${controls} | ${m.goals.map((g) => `${g.time} ${g.scorer.info.name}${g.own ? '(og)' : ''}${g.assist ? '+' + g.assist.info.name : ''}`).join(', ')}`);
     if (argv.includes('more')) console.log('  ', Object.entries(kinds).map(([k, [a, b]]) => `${k} ${b}/${a}`).join(' '), '| fifths', zone.map((z) => Math.round((100 * z) / live)).join(' '), `| mean speed ${(speedSum / samples).toFixed(2)} sprinting ${((100 * sprinting) / samples).toFixed(1)}% runners ${(runners / live).toFixed(2)}`);

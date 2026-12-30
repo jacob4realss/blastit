@@ -190,12 +190,12 @@ export class Human {
     p.jockey = p.shield = p.close = false;
     if (p.down) return;
     const mine = m.carrier === p;
-    // An arriving pass is met even when the stick is let go; with the stick the person decides.
-    if (attack && !mine && !m.carrier && stick < 0.25 && m.play.pass?.to === p && !p.holding) {
+    // Whoever a pass is meant for goes to meet it; the stick bends that run. With manual passing help only while the stick rests.
+    if (attack && !mine && !m.carrier && m.play.pass?.to === p && !p.holding && (stick < 0.25 || m.options.passHelp !== 'manual')) {
       for (const s of m.path.points) {
         const d = Math.hypot(s.x - p.x, s.z - p.z);
         if (s.y < 1.8 && d <= Math.max(0, s.t - 0.1) * p.top * 0.85 + 0.6) {
-          p.toward(s.x, s.z, p.top, 0.2);
+          p.toward(s.x + mx * stick * 0.5, s.z + mz * stick * 0.5, p.top, 0.2);
           if (d < 1) p.face = { x: m.ball.x, z: m.ball.z };
           return;
         }

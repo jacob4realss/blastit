@@ -1,6 +1,6 @@
 import { BALL } from '../core/config';
 import { clamp, lerp } from '../utils/math';
-import { FOUL, PITCH } from './config';
+import { CLOCK, FOUL, PITCH } from './config';
 import { angleDiff, type Footballer, type Side } from './footballer';
 import type { FootballInput } from './human';
 import type { FootballMatch, FootballState, RestartKind } from './match';
@@ -88,7 +88,6 @@ export class Setup {
     this.arrange(kind, team, x, z);
     m.enter(STATE[kind]);
     if (kind !== 'throwIn') m.events.emit('cut', undefined);
-    if (kind === 'direct' || kind === 'indirect') m.events.emit('whistle', 'short');
   }
 
   private arrange(kind: 'throwIn' | 'corner' | 'goalKick' | 'direct' | 'indirect', team: Side, x: number, z: number): void {
@@ -239,7 +238,8 @@ export class Setup {
       m.enter('PLAYING');
       return;
     }
-    if (!m.controlled(t) && !t.order && !t.act && r.t > this.wait) t.order = m.brains[t.team].deadBall(t);
+    // A person may take their time, but not for ever.
+    if ((!m.controlled(t) || (r.t > CLOCK.patience && m.options.drill === 'none')) && !t.order && !t.act && r.t > this.wait) t.order = m.brains[t.team].deadBall(t);
     if (t.order && !t.act) {
       if (r.kind === 'throwIn' || r.kind === 'kickoff') return;
       // The run-up.

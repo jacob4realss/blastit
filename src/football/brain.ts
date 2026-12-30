@@ -128,7 +128,7 @@ export class TeamBrain {
       this.width = 29 * t.width;
       this.shift = right * 0.16;
     } else {
-      this.line = clamp(b * 0.72 - 6 + t.line + mind * 2, 9, 50);
+      this.line = clamp(b * 0.74 - 3 + t.line + mind * 2, 10, 52);
       this.depth = clamp(30 - (30 - this.line) * 0.25, 22, 32);
       this.width = 23 * lerp(1, t.width, 0.5);
       this.shift = right * 0.42;
@@ -151,7 +151,7 @@ export class TeamBrain {
     if (this.attacking) {
       const last = m.play.offsideLine(this.team);
       // Forwards play on the shoulder of the last defender and keep that line busy.
-      if (s.depth > 0.8 && last - m.ahead(this.team, m.ball.z) < 34) ahead = Math.max(ahead, last - 4);
+      if (s.depth > 0.8 && last - m.ahead(this.team, m.ball.z) < 34) ahead = Math.max(ahead, last - 2.5);
       ahead = Math.min(ahead, last - 0.8);
     }
     return { x: clamp(m.xAt(this.team, right), -PITCH.halfWidth + 1.5, PITCH.halfWidth - 1.5), z: clamp(m.zAt(this.team, ahead), 2, PITCH.length - 2) };
@@ -177,7 +177,7 @@ export class TeamBrain {
     const last = pts[pts.length - 1]!;
     // Whoever the ball is meant for was already moving; everybody else has to see it first.
     const s0 = this.m.play.pass;
-    const late = s0 && s0.team !== p.team ? 0.1 + Math.max(0, 0.15 + this.m.tuning(p.team).delay - (this.m.time - s0.t)) : 0.1;
+    const late = s0 && s0.team !== p.team ? 0.1 + Math.max(0, 0.3 + this.m.tuning(p.team).delay - (this.m.time - s0.t)) : 0.1;
     for (const s of pts) {
       if (s.y > 1.9 || Math.abs(s.x) > PITCH.halfWidth || s.z < 0 || s.z > PITCH.length) continue;
       const d = Math.hypot(s.x - p.x - p.vx * 0.25, s.z - p.z - p.vz * 0.25);
@@ -270,11 +270,11 @@ export class TeamBrain {
         this.idea.set(p, { x: best[0]! + m.rng.gauss(1.5), z: safe, until: now + 0.7 + m.rng.next() * 0.5 });
         return;
       }
-      if (front && running < 3 && p.stamina > 0.25 && ball > 28 && m.ahead(this.team, p.z) > line - 14 && line < 92 && m.rng.chance((0.25 + 0.5 * p.skill('attackingPositioning')) * (0.6 + this.plan.direct * 0.8) * (0.6 + level * 0.6))) {
+      if (front && running < 4 && p.stamina > 0.25 && ball > 28 && m.ahead(this.team, p.z) > line - 14 && line < 92 && m.rng.chance((0.25 + 0.5 * p.skill('attackingPositioning')) * (0.6 + this.plan.direct * 0.8) * (0.6 + level * 0.6))) {
         p.run = 1.7;
         running++;
         const inside = -Math.sign(p.x || 1) * m.rng.range(0, Math.min(9, Math.abs(p.x)));
-        this.idea.set(p, { x: p.x + inside, z: clamp(m.zAt(this.team, line + 14), 6, PITCH.length - 6), until: now + 1.7, early: Math.max(0, m.rng.gauss(2)) * (1.25 - p.skill('attackingPositioning')) * 1.5 });
+        this.idea.set(p, { x: p.x + inside, z: clamp(m.zAt(this.team, line + 14), 6, PITCH.length - 6), until: now + 1.7, early: Math.max(0, m.rng.gauss(2)) * (1.25 - p.skill('attackingPositioning')) * 3.2 });
         return;
       }
       // Otherwise the best nearby place: space, an open passing lane, and forward rather than back.
@@ -409,7 +409,7 @@ export class TeamBrain {
       const gx = -b.x;
       const gz = own - b.z;
       const d = Math.hypot(gx, gz) || 1;
-      const off = Math.min(5.5, d * 0.4);
+      const off = Math.min(7, d * 0.4);
       p.toward(b.x + (gx / d) * off, b.z + (gz / d) * off, 6.4, 0.5);
       if (p.speed < 3.5) p.face = { x: b.x, z: b.z };
       return;
@@ -422,10 +422,10 @@ export class TeamBrain {
       const gx = -q.x;
       const gz = own - q.z;
       const d = Math.hypot(gx, gz) || 1;
-      const tight = ballAhead < 35 ? 1.5 : 3.6;
+      const tight = ballAhead < 24 ? 1.7 : ballAhead < 35 ? 2.6 : 4;
       const mx = q.x + (gx / d) * tight + (b.x - q.x) * 0.06;
       const mz = q.z + (gz / d) * tight;
-      const w = ballAhead < 32 ? 0.92 : 0.6;
+      const w = ballAhead < 26 ? 0.88 : 0.55;
       x = lerp(h.x, mx, w);
       z = lerp(h.z, mz, w);
       // Do not follow a runner past the line that plays them onside, except near the goal.
@@ -433,7 +433,7 @@ export class TeamBrain {
     }
     const d = Math.hypot(x - p.x, z - p.z);
     const behind = m.ahead(this.team, p.z) > m.ahead(this.team, z) + 6;
-    p.toward(x, z, behind || (q && q.speed > 6 && d > 1.5) ? p.top * 0.96 : d > 9 ? 5.9 : d > 3 ? 4.4 : 2.4, 0.45);
+    p.toward(x, z, behind || (q && q.speed > 6 && d > 1.5) ? p.top * 0.96 : d > 9 ? 5.6 : d > 3 ? 4 : 2.2, 0.45);
     if (p.speed < 3) p.face = { x: b.x, z: b.z };
   }
 
@@ -537,7 +537,7 @@ export class TeamBrain {
       const out = Math.abs(m.ahead(this.team, keeper.z) - PITCH.length);
       const chip = out > 7 && dist > 11 && dist < 24;
       const type: KickType = chip ? 'chip' : dist < 21 && dist > 12 && heat < 0.5 && m.rng.chance(0.4) ? 'finesse' : dist > 24 ? 'powerShot' : 'shot';
-      offer({ kind: 'shot', value: xg * 1.9 + 0.07 + heat * 0.02, type, power: clamp(0.4 + dist / 60 + m.rng.range(-0.08, 0.12), 0.3, 0.86), dx: -p.x / dist, dz: (gz - p.z) / dist, aim: { x: side * m.rng.range(0.62, 0.98), y: m.rng.chance(0.62) ? m.rng.range(0.02, 0.3) : m.rng.range(0.5, 0.85) } });
+      offer({ kind: 'shot', value: xg * 2.7 + 0.12 + heat * 0.03, type, power: clamp(0.4 + dist / 60 + m.rng.range(-0.08, 0.12), 0.3, 0.86), dx: -p.x / dist, dz: (gz - p.z) / dist, aim: { x: side * m.rng.range(0.62, 0.98), y: m.rng.chance(0.62) ? m.rng.range(0.02, 0.3) : m.rng.range(0.5, 0.85) } });
     }
     // Pass?
     const line = m.play.offsideLine(this.team);
@@ -559,7 +559,7 @@ export class TeamBrain {
       const room = clamp(m.pressure(q) / 6, 0, 1);
       const risk = m.play.risk(p, ux, uz, d);
       const cost = 0.06 + here * 0.45 + (ownAhead < 30 ? 0.05 : 0);
-      const ground = clamp(1 - risk * 0.9 - d * 0.006, 0, 1) * (0.72 + 0.28 * p.skill('shortPassing'));
+      const ground = clamp(1 - risk - d * 0.006, 0, 1) * (0.72 + 0.28 * p.skill('shortPassing'));
       if (d < 34) offer({ kind: 'pass', value: ground * (gain * 2 + 0.03 + room * 0.045) - (1 - ground) * cost + heat * 0.05 + (qa < ownAhead - 6 ? -0.02 - direct * 0.03 : 0), type: d > 21 ? 'driven' : 'pass', power: clamp((d - 6) / 26, 0.05, 1), dx: ux, dz: uz, mate: q });
       if (d > 17) {
         const air = (m.play.blocked(p, ux, uz) ? 0.25 : 1) * clamp(0.72 * (0.4 + 0.6 * room) - Math.max(0, d - 34) * 0.012, 0, 1) * (0.55 + 0.5 * p.skill('longPassing'));
@@ -567,14 +567,14 @@ export class TeamBrain {
       }
       // In behind for a runner.
       if ((q.run > 0 || q.slot.depth > 0.8) && qa > line - 7 && qa > ownAhead + 3 && line < 90) {
-        const tz = m.zAt(this.team, Math.min(Math.max(qa, line) + 9, 96));
+        const tz = m.zAt(this.team, Math.min(Math.max(qa, line) + 8, 95));
         const td = Math.hypot(q.x - p.x, tz - p.z);
         const tr = m.play.risk(p, (q.x - p.x) / td, (tz - p.z) / td, td * 0.72, 17);
         const ok = clamp(1 - tr * 0.8 - td * 0.007, 0, 1) * (0.5 + 0.5 * p.skill('vision')) * (q.run > 0 ? 1 : 0.6);
         const g2 = this.worth(q.x * 0.8, tz) - here;
-        offer({ kind: 'pass', value: ok * (g2 * 1.9 + 0.1) - (1 - ok) * cost * 0.6 + direct * 0.02, type: 'through', power: 0.55, dx: (q.x - p.x) / td, dz: (tz - p.z) / td, mate: q });
+        offer({ kind: 'pass', value: ok * (g2 * 2.3 + 0.13) - (1 - ok) * cost * 0.6 + direct * 0.02, type: 'through', power: 0.55, dx: (q.x - p.x) / td, dz: (tz - p.z) / td, mate: q });
         const okAir = (m.play.blocked(p, (q.x - p.x) / td, (tz - p.z) / td) ? 0.1 : 0.34) * (0.5 + 0.5 * p.skill('longPassing')) * (q.run > 0 ? 1 : 0.6);
-        if (td > 18) offer({ kind: 'pass', value: okAir * (g2 * 1.7 + 0.05) - (1 - okAir) * cost * 0.6 + direct * 0.02, type: 'loftedThrough', power: 0.5, dx: (q.x - p.x) / td, dz: (tz - p.z) / td, mate: q });
+        if (td > 18) offer({ kind: 'pass', value: okAir * (g2 * 2.1 + 0.08) - (1 - okAir) * cost * 0.6 + direct * 0.02, type: 'loftedThrough', power: 0.5, dx: (q.x - p.x) / td, dz: (tz - p.z) / td, mate: q });
       }
     }
     // Cross?
@@ -590,7 +590,7 @@ export class TeamBrain {
     // Carry it?
     const way = this.route(p);
     const adv = this.worth(clamp(p.x + way.x * 7, -33, 33), clamp(p.z + way.z * 7, 1, 104)) - here;
-    offer({ kind: 'dribble', value: 0.05 + adv * 1.7 * (0.4 + way.room) + (way.room - 0.35) * 0.1 * p.skill('dribbling') - heat * 0.07 * (1.35 - p.skill('dribbling')) - (ownAhead < 26 ? heat * 0.09 : 0) });
+    offer({ kind: 'dribble', value: 0.055 + adv * 2.1 * (0.4 + way.room) + (way.room - 0.35) * 0.1 * p.skill('dribbling') - heat * 0.07 * (1.35 - p.skill('dribbling')) - (ownAhead < 26 ? heat * 0.09 : 0) });
     if (ownAhead < 20 && heat > 0.55) offer({ kind: 'clear', value: 0.02 + heat * 0.05, type: 'clear', dx: Math.sign(p.x || 1) * 0.55, dz: m.dir[this.team] * 0.83, power: 0.8 });
 
     if (best.kind === 'dribble' || best.kind === 'hold') {
@@ -657,7 +657,7 @@ export class TeamBrain {
     if (m.time > this.heading.until) {
       const r = this.route(p);
       this.heading = { x: r.x, z: r.z, until: m.time + 0.22 };
-      p.sprint = r.room > 0.7 && p.stamina > 0.3 && m.ahead(this.team, p.z) > 24;
+      p.sprint = r.room > 0.55 && p.stamina > 0.3 && m.ahead(this.team, p.z) > 24;
     }
     p.wx = this.heading.x;
     p.wz = this.heading.z;

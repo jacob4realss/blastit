@@ -218,6 +218,8 @@ export class Play {
       if (p.down || p.touchCool > 0 || p.cool > 0 || (p.keeper && (m.guards[p.team].busy || m.guards[p.team].mayHandle()))) continue;
       const reach = b.y < 0.6 ? TOUCH.reach + (p === m.carrier ? 0.12 : 0) : b.y < 1.05 ? 0.55 : b.y < 1.6 ? 0.42 : 0;
       if (d > reach || this.lets(p)) continue;
+      // Cutting out a firm pass takes a ball close to the body: a leg stuck out at full stretch rarely holds it.
+      if (this.pass && this.pass.team !== p.team && !p.keeper && d > reach * lerp(1, TOUCH.cutOut, clamp((Math.hypot(v.x - p.vx, v.z - p.vz) - 5) / 8, 0, 1))) continue;
       // A ball at somebody's feet is theirs: others need a tackle, or a touch that has run away from them.
       if (owner && p !== owner && p.team !== owner.team && d > guarded) continue;
       const eff = d;
@@ -573,7 +575,7 @@ export class Play {
       const along = dx * ux + dz * uz;
       if (along < 0.6 || along > dist + 1.5) continue;
       const off = Math.abs(dx * uz - dz * ux);
-      const cover = 0.75 + (along / speed) * 5.6;
+      const cover = 0.9 + (along / speed) * 6;
       worst = Math.max(worst, clamp(1.25 - off / cover, 0, 1));
     }
     return worst;
@@ -702,7 +704,7 @@ export class Play {
     const reachOf = loft ? lerp(16, 50, o.power) : lerp(8, 34, o.power);
     let x = p.x + o.dx * reachOf;
     let z = p.z + o.dz * reachOf;
-    const arrive = type === 'driven' || type === 'lowCross' ? 9.5 : type === 'through' ? 5 : lerp(6, 8.5, o.power);
+    const arrive = type === 'driven' || type === 'lowCross' ? 11.5 : type === 'through' ? 5.5 : lerp(8, 10.5, o.power);
     const flight = (d: number) => (hands ? d / 11 : loft ? 0.35 + d / (type === 'loftedThrough' ? 23 : 21) : groundPass(d, arrive).time);
     if (o.spot) ({ x, z } = o.spot);
     else if (mate) {

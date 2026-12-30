@@ -7,6 +7,8 @@ export const CLOCK = {
   /** Scoreboard seconds per real second. */
   scale: 30,
   halftime: 8,
+  /** A person who leaves a restart alone this long has it taken for them, seconds. */
+  patience: 12,
 } as const;
 
 export const MOVE = {
@@ -41,6 +43,8 @@ export const STAMINA = {
 
 export const TOUCH = {
   reach: 0.78,
+  /** Share of that reach left to an opponent for a pass going by at 13 m/s. */
+  cutOut: 0.38,
   /** Seconds between touches: standing, running, sprinting. */
   gap: [0.26, 0.4, 0.6],
   /** Fastest ball, relative to the body, that can be brought down at control 0 and 1, m/s. */

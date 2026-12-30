@@ -36,7 +36,9 @@ export class KickOff {
   /** Substitutions wait for the next stoppage. */
   readonly pending: { team: Side; index: number; bench: number }[] = [];
   private confirm = false;
-  private person: { index: number; until: number } | null = null;
+  /** The picture of a corner is held while the ball is on its way in. */
+  private delivery: { x: number; z: number; goal: number; until: number } | null = null;
+  private angle: number | null = null;
   private closed = false;
   drawMs = 0;
 
@@ -76,6 +78,7 @@ export class KickOff {
     });
     m.events.on('kick', (k) => {
       _v.set(k.x, k.y, k.z);
+      if (m.state === 'CORNER_KICK') this.delivery = { x: k.x, z: k.z, goal: m.goalZ(k.by.team), until: m.time + 1.5 };
       if (k.speed > 2) audio.kick(_v, Math.min(1, k.speed / 32));
       if (k.type === 'shot') {
         this.shotAt = m.time;
@@ -274,7 +277,8 @@ export class KickOff {
     const m = this.match;
     const view = this.g.settings.field.view;
     const { squad } = this.g.stage;
-    if (this.person && m.time > this.person.until) this.person = null;
+    if (this.delivery && (m.time > this.delivery.until || (!m.live && m.state !== 'CORNER_KICK'))) this.delivery = null;
+    if (m.state !== 'GOAL_CELEBRATION') this.angle = null;
     switch (m.state) {
       case 'STADIUM_INTRO':
         return { kind: 'intro', t: m.stateTime };
@@ -282,7 +286,17 @@ export class KickOff {
         return { kind: 'teams', t: m.stateTime };
       case 'GOAL_CELEBRATION': {
         const p = m.scorer!;
-        return m.stateTime > 0.5 ? { kind: 'person', head: squad.heads[m.all.indexOf(p)]!, yaw: p.yaw } : { kind: 'play', view };
+        if (m.stateTime < 0.5) return { kind: 'play', view };
+        // From wherever nobody stands in the way, in front of the scorer if possible.
+        this.angle ??= [0.25, -0.35, 0.9, -1, 1.6, -1.7, 2.6].map((a) => {
+          let clear = 3;
+          for (const q of m.all) {
+            if (q === p || q.out) continue;
+            for (const d of [1.5, 3, 4.6]) clear = Math.min(clear, Math.hypot(q.x - p.x - Math.sin(p.yaw + a) * d, q.z - p.z - Math.cos(p.yaw + a) * d));
+          }
+          return { a, v: Math.min(clear, 1.8) - Math.abs(a) * 0.2 };
+        }).reduce((a, b) => (b.v > a.v ? b : a)).a + p.yaw;
+        return { kind: 'person', head: squad.heads[m.all.indexOf(p)]!, yaw: this.angle };
       }
       default:
     }
@@ -290,8 +304,10 @@ export class KickOff {
     if (m.setPiece && r) {
       const human = r.taker && m.controlled(r.taker);
       const reach = Math.hypot(r.x, m.goalZ(r.team) - r.z);
-      return { kind: 'setPiece', view, x: r.x, z: r.z, yaw: r.yaw, low: !!human && r.kind === 'direct' && reach < 36 };
+      return { kind: 'setPiece', view, x: r.x, z: r.z, yaw: r.yaw, low: !!human && r.kind === 'direct' && reach < 36, ...(r.kind === 'corner' ? { box: m.goalZ(r.team) } : {}) };
     }
+    const d = this.delivery;
+    if (d) return { kind: 'setPiece', view, x: d.x, z: d.z, yaw: 0, low: false, box: d.goal };
     return { kind: 'play', view };
   }
 
@@ -353,6 +369,7 @@ export class KickOff {
     g.audio.listen(st.camera);
     st.fieldPush(ball);
     st.render(dt, ball, this.cam.focus, 0);
+    g.matchHud.film(this.clips.length > 0 ? 'replay' : !m.live && !m.setPiece && m.state !== 'BALL_OUT_OF_PLAY' ? 'film' : '');
     g.matchHud.update(dt, m, f, st.camera);
     g.matchHud.setHints(g.touch.used || !g.settings.hud.hints ? '' : this.hints());
   }

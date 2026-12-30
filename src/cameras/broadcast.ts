@@ -9,7 +9,7 @@ export const REPLAY_VIEWS: ReplayView[] = ['main', 'behind', 'low', 'scorer'];
 
 export type Scene =
   | { kind: 'play'; view: View }
-  | { kind: 'setPiece'; view: View; x: number; z: number; yaw: number; low: boolean }
+  | { kind: 'setPiece'; view: View; x: number; z: number; yaw: number; low: boolean; /** Goal line of the area a corner goes into. */ box?: number }
   | { kind: 'intro'; t: number }
   | { kind: 'teams'; t: number }
   | { kind: 'person'; head: Vector3; yaw: number }
@@ -83,6 +83,13 @@ export class Broadcast {
           l.set(s.x + Math.sin(s.yaw) * 14, 0.7, s.z + Math.cos(s.yaw) * 14);
           fov = 40;
         }
+        if (s.kind === 'setPiece' && s.box !== undefined && s.view !== 'endToEnd') {
+          // A corner: the taker at one edge of the picture, the goalmouth in the middle of it.
+          const side = Math.sign(s.box - 52.5);
+          l.set(s.x * 0.36, 0.5, s.box - side * 9);
+          p.set(l.x * 0.4 + 27, 13.5, s.box - side * 17);
+          fov = 44;
+        }
         rate = s.view === 'dynamic' ? 4.2 : 3;
         break;
       }
@@ -101,10 +108,10 @@ export class Broadcast {
         rate = 20;
         break;
       case 'person':
-        p.set(s.head.x + Math.sin(s.yaw) * 4.6 + Math.cos(s.yaw) * 1.1, Math.max(1.1, s.head.y * 0.86), s.head.z + Math.cos(s.yaw) * 4.6 - Math.sin(s.yaw) * 1.1);
-        l.copy(s.head).setY(Math.max(0.7, s.head.y * 0.8));
-        fov = 32;
-        rate = 3;
+        p.set(s.head.x + Math.sin(s.yaw) * 5.2, Math.max(1.1, s.head.y * 0.8), s.head.z + Math.cos(s.yaw) * 5.2);
+        l.copy(s.head).setY(Math.max(0.5, s.head.y * 0.62));
+        fov = 34;
+        rate = 6;
         break;
       case 'replay': {
         const side = Math.sign(s.goalZ - 52.5);

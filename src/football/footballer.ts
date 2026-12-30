@@ -214,8 +214,8 @@ export class Footballer {
 
     // Tiredness: sprinting costs, easy movement gives a little back.
     const effort = v / this.top;
-    if (effort > 0.72) this.stamina -= (dt * (effort - 0.55) * 2.2) / (STAMINA.sprintSeconds * (0.55 + 0.9 * (a.stamina / 99)));
-    else if (effort < 0.45) this.stamina += dt * STAMINA.recover * (1 - effort);
+    if (effort > 0.45) this.stamina -= (dt * (effort - 0.4) * 3.2) / (STAMINA.sprintSeconds * (0.55 + 0.9 * (a.stamina / 99)));
+    else if (effort < 0.35) this.stamina += dt * STAMINA.recover * (1 - effort);
     this.stamina = clamp(this.stamina, 0.05, 1);
     this.cool = Math.max(0, this.cool - dt);
     this.touchCool = Math.max(0, this.touchCool - dt);
