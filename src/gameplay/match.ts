@@ -10,7 +10,8 @@ import { ShooterBrain } from './shooterBrain';
 import { Shootout, type KickOutcome } from './shootout';
 import { TEAMS, type PlayerProfile, type Team } from './teams';
 
-export type Mode = 'versus' | 'shooter' | 'keeper' | 'local' | 'practice';
+/** 'cpu' has nobody playing: used for penalties in a watched match. */
+export type Mode = 'versus' | 'shooter' | 'keeper' | 'local' | 'practice' | 'cpu';
 export type Controller = 'p1' | 'p2' | 'cpu';
 export type MatchState = 'MATCH_INTRO' | 'PLAYER_SELECTION' | PenaltyState | 'REPLAY' | 'SCOREBOARD_UPDATE' | 'NEXT_PENALTY' | 'SUDDEN_DEATH' | 'MATCH_FINISHED';
 
@@ -28,6 +29,10 @@ export interface MatchOptions {
   /** Read as each penalty begins, so a change in the pause menu applies from the next kick. */
   shotTiming: ShotTiming;
   intro: boolean;
+  /** Clubs other than the shootout's own two. */
+  teams?: [Team, Team];
+  /** One penalty inside a longer match: no scoreboard, no next kick. */
+  single?: boolean;
 }
 
 /** One player's device state for one tick, already translated into game terms. */
@@ -66,7 +71,7 @@ export class Match {
   state: MatchState = 'MATCH_INTRO';
   stateTime = 0;
   readonly events = new Emitter<MatchEvents>();
-  readonly teams: [Team, Team] = TEAMS;
+  readonly teams: [Team, Team];
   readonly shootout: Shootout;
   readonly stats: [TeamStats, TeamStats];
   readonly history: PenaltyResult[] = [];
@@ -86,6 +91,7 @@ export class Match {
     private readonly world: PhysicsWorld,
     private readonly rigs: Record<string, RigData>,
   ) {
+    this.teams = options.teams ?? TEAMS;
     this.rng = new Rng(options.seed);
     this.shootout = new Shootout(options.mode === 'practice' ? options.home : options.first, options.rounds || RULES.rounds, options.suddenOnly);
     const blank = (): TeamStats => ({ shots: 0, goals: 0, onTarget: 0, saves: 0, topKmh: 0, timed: 0, excellent: 0 });
@@ -96,7 +102,8 @@ export class Match {
   }
 
   begin(): void {
-    if (this.options.intro && this.options.mode !== 'practice') this.enter('MATCH_INTRO');
+    if (this.options.single) this.startPenalty();
+    else if (this.options.intro && this.options.mode !== 'practice') this.enter('MATCH_INTRO');
     else this.select();
   }
 
@@ -124,6 +131,8 @@ export class Match {
         return mine && role === 'shooter' ? 'p1' : 'cpu';
       case 'keeper':
         return mine && role === 'keeper' ? 'p1' : 'cpu';
+      case 'cpu':
+        return 'cpu';
     }
   }
 
@@ -266,6 +275,7 @@ export class Match {
   }
 
   private afterReaction(): void {
+    if (this.options.single) return;
     if (this.options.replays) {
       this.replayBusy = true;
       this.enter('REPLAY');

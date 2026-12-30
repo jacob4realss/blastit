@@ -28,6 +28,8 @@ export interface KinematicPart {
   collider: RAPIER.Collider;
 }
 
+/** The other goal line. */
+export const PITCH_LENGTH = 105;
 const TAG_GROUPS = 0x0001ffff;
 
 export class PhysicsWorld {
@@ -38,6 +40,10 @@ export class PhysicsWorld {
   readonly ballQuat = new Quaternion();
   readonly ballPrevQuat = new Quaternion();
   readonly net = new GoalNet();
+  /** The net at the other end, simulated in the near goal's own frame and turned half round the centre spot. */
+  readonly farNet = new GoalNet();
+  private readonly turnedPos = new Vector3();
+  private readonly turnedVel = new Vector3();
   readonly contacts: Contact[] = [];
   lineCall: LineCall | null = null;
   /** Ball is attached to something (hands, or waiting on the spot) and is not simulated. */
@@ -60,14 +66,17 @@ export class PhysicsWorld {
     this.world.maxCcdSubsteps = 4;
     this.events = new RAPIER.EventQueue(true);
 
-    this.fixed(RAPIER.ColliderDesc.cuboid(40, 0.5, 40), 0, -0.5, 0, SURFACE.grass, 'ground');
+    this.fixed(RAPIER.ColliderDesc.cuboid(60, 0.5, 90), 0, -0.5, PITCH_LENGTH / 2, SURFACE.grass, 'ground');
     const r = GOAL.postRadius;
     const px = GOAL.width / 2 + r;
-    for (const s of [-1, 1]) this.fixed(RAPIER.ColliderDesc.cylinder(GOAL.height / 2 + r, r), s * px, GOAL.height / 2 + r, r, SURFACE.post, 'post');
-    const bar = RAPIER.ColliderDesc.cylinder(px, r).setRotation(new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), Math.PI / 2));
-    this.fixed(bar, 0, GOAL.height + r, r, SURFACE.post, 'crossbar');
-    for (const s of [-1, 1])
-      this.fixed(RAPIER.ColliderDesc.cylinder(GOAL.height / 2, 0.03), s * (px + 0.12), GOAL.height / 2, -GOAL.netDepthTop - 0.75, SURFACE.post, 'stanchion');
+    for (const far of [false, true]) {
+      const at = (z: number) => (far ? PITCH_LENGTH - z : z);
+      for (const s of [-1, 1]) this.fixed(RAPIER.ColliderDesc.cylinder(GOAL.height / 2 + r, r), s * px, GOAL.height / 2 + r, at(r), SURFACE.post, 'post');
+      const bar = RAPIER.ColliderDesc.cylinder(px, r).setRotation(new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), Math.PI / 2));
+      this.fixed(bar, 0, GOAL.height + r, at(r), SURFACE.post, 'crossbar');
+      for (const s of [-1, 1])
+        this.fixed(RAPIER.ColliderDesc.cylinder(GOAL.height / 2, 0.03), s * (px + 0.12), GOAL.height / 2, at(-GOAL.netDepthTop - 0.75), SURFACE.post, 'stanchion');
+    }
 
     this.ball = this.world.createRigidBody(
       RAPIER.RigidBodyDesc.dynamic().setTranslation(0, BALL.radius, GOAL.spotZ).setCcdEnabled(true).setLinearDamping(0).setAngularDamping(BALL.spinDecay).setCanSleep(false),
@@ -134,6 +143,7 @@ export class PhysicsWorld {
     this.ballPrev.copy(p);
     this.ballPrevQuat.copy(this.ballQuat);
     this.net.reset();
+    this.farNet.reset();
     this.netContact = false;
   }
 
@@ -166,7 +176,7 @@ export class PhysicsWorld {
     this.world.step(this.events);
     if (this.held) {
       this.events.clear();
-      this.net.step(PHYSICS.dt, this.ballPos, this.ballVel);
+      this.stepNets();
       return;
     }
     this.ballPos.copy(this.ball.translation() as Vector3);
@@ -181,7 +191,7 @@ export class PhysicsWorld {
     });
 
     this.applyRolling();
-    const impulse = this.net.step(PHYSICS.dt, this.ballPos, this.ballVel);
+    const impulse = this.stepNets();
     if (impulse > 0) {
       this.ball.setTranslation(this.ballPos, true);
       this.ball.setLinvel(this.ballVel, true);
@@ -191,6 +201,28 @@ export class PhysicsWorld {
     }
     this.netContact = impulse > 0;
     this.lineCall = judgeLine(this.ballPrev, this.ballPos);
+  }
+
+  private stepNets(): number {
+    const near = this.net.step(PHYSICS.dt, this.ballPos, this.ballVel);
+    if (this.farNet.asleep && this.ballPos.z < PITCH_LENGTH - 1) return near;
+    const p = this.turnedPos.set(-this.ballPos.x, this.ballPos.y, PITCH_LENGTH - this.ballPos.z);
+    const v = this.turnedVel.set(-this.ballVel.x, this.ballVel.y, -this.ballVel.z);
+    const far = this.farNet.step(PHYSICS.dt, p, v);
+    if (far > 0) {
+      this.ballPos.set(-p.x, p.y, PITCH_LENGTH - p.z);
+      this.ballVel.set(-v.x, v.y, -v.z);
+    }
+    return near + far;
+  }
+
+  /** A boot, body or hand changes the ball's motion where it is. Position is never touched. */
+  deflect(velocity: Vector3, spin: Vector3): void {
+    if (this.held) return this.launch(velocity, spin);
+    this.ballVel.copy(velocity).clampLength(0, BALL.maxSpeed);
+    this.ballSpin.copy(spin).clampLength(0, BALL.maxSpin);
+    this.ball.setLinvel(this.ballVel, true);
+    this.ball.setAngvel(this.ballSpin, true);
   }
 
   private applyRolling(): void {

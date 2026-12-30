@@ -10,8 +10,8 @@ import type { Item } from './menu';
 
 type G = Game;
 
-const setup = { mode: 'versus' as Mode, difficulty: 'professional' as Difficulty, home: 0 as 0 | 1, first: 0 as 0 | 1, suddenOnly: false, rounds: 5 };
-const MODES: Record<Mode, [string, string]> = {
+const setup = { mode: 'versus' as Exclude<Mode, 'cpu'>, difficulty: 'professional' as Difficulty, home: 0 as 0 | 1, first: 0 as 0 | 1, suddenOnly: false, rounds: 5 };
+const MODES: Record<Exclude<Mode, 'cpu'>, [string, string]> = {
   versus: ['Shootout', 'Take your penalties, then go in goal'],
   shooter: ['Taker', 'You only shoot'],
   keeper: ['Goalkeeper', 'You only save'],
@@ -30,7 +30,7 @@ export const screens = {
       title: 'Eleven Metres',
       lead: 'One ball, one keeper, one chance.',
       items: [
-        ...(Object.keys(MODES) as Mode[]).map((m, i): Item => ({ type: 'button', label: MODES[m][0], note: MODES[m][1], primary: i === 0, run: () => ((setup.mode = m), screens.setup(g)) })),
+        ...(Object.keys(MODES) as Exclude<Mode, 'cpu'>[]).map((m, i): Item => ({ type: 'button', label: MODES[m][0], note: MODES[m][1], primary: i === 0, run: () => ((setup.mode = m), screens.setup(g)) })),
         { type: 'button', label: 'Settings', run: () => screens.settings(g, () => screens.main(g)) },
       ],
     });

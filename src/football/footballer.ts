@@ -1,0 +1,225 @@
+import { clamp, damp, lerp } from '../utils/math';
+import { MOVE, PITCH, STAMINA } from './config';
+import type { Slot } from './formations';
+import type { Attribute, SquadPlayer } from './squads';
+
+export type Side = 0 | 1;
+export type SkillName = 'ballRoll' | 'stepOver' | 'reverseStepOver' | 'bodyFeint' | 'dragBack' | 'roulette' | 'heelFlick' | 'lateralTouch' | 'stopTurn' | 'fakeShot' | 'fakePass' | 'knockOn' | 'ballLift';
+export type ActKind = 'kick' | 'header' | 'throw' | 'tackle' | 'slide' | 'stumble' | 'fall' | 'dive' | 'rise' | 'skill' | 'control' | 'celebrate' | 'dejected' | 'gather' | 'signal';
+
+export interface Act {
+  kind: ActKind;
+  t: number;
+  dur: number;
+  /** When boot, head or hands meet the ball. */
+  at: number;
+  /** Direction of the action, radians round +y. */
+  yaw: number;
+  foot: 'L' | 'R';
+  done: boolean;
+  power: number;
+  style: string;
+  /** Height of the ball where it is met. */
+  y: number;
+}
+
+export type KickType = 'pass' | 'driven' | 'through' | 'loftedThrough' | 'lob' | 'highCross' | 'cross' | 'drivenCross' | 'lowCross' | 'shot' | 'finesse' | 'chip' | 'powerShot' | 'clear' | 'throw';
+export interface Order {
+  type: KickType;
+  power: number;
+  /** World direction the kicker means, unit length. */
+  dx: number;
+  dz: number;
+  target: Footballer | null;
+  /** Point meant, when the kicker has picked one (computer players and crosses). */
+  spot: { x: number; z: number } | null;
+  /** Shot aim across and up the goal: -1..1 from the shooter's left to right, 0..1 height. */
+  aim: { x: number; y: number } | null;
+  human: boolean;
+  /** Seconds the order stays good while the ball is still on its way. */
+  life: number;
+  /** Sideways spin, -1 bends to the left, 1 to the right. */
+  curl?: number;
+}
+
+/** Where the mind of a computer-controlled player is. */
+export interface Job {
+  kind: 'shape' | 'press' | 'cover' | 'mark' | 'chase' | 'support' | 'run' | 'receive' | 'keep' | 'set' | 'carry';
+  x: number;
+  z: number;
+  speed: number;
+}
+
+export const angleDiff = (a: number, b: number): number => Math.atan2(Math.sin(a - b), Math.cos(a - b));
+
+/** One footballer's body: where it is, how it moves, what it is in the middle of. No drawing and no decisions. */
+export class Footballer {
+  x = 0;
+  z = 0;
+  vx = 0;
+  vz = 0;
+  yaw = 0;
+  /** Wanted velocity direction (unit) and speed. */
+  wx = 0;
+  wz = 0;
+  wish = 0;
+  /** Where the player means to go, before running after the ball bends the path: touches go this way. */
+  readonly aim = { x: 0, z: 1, speed: 0 };
+  sprint = false;
+  /** World point to keep facing, for jockeying and keepers. */
+  face: { x: number; z: number } | null = null;
+  jockey = false;
+  shield = false;
+  close = false;
+  stamina = 1;
+  act: Act | null = null;
+  order: Order | null = null;
+  job: Job = { kind: 'shape', x: 0, z: 0, speed: 0 };
+  /** Not on the pitch: sent off, substituted, or not needed in this drill. */
+  out = false;
+  /** Seconds before this player may touch the ball again. */
+  cool = 0;
+  touchCool = 0;
+  /** Which foot last touched the ball, how long ago, for the animation. */
+  touch = { foot: 'R' as 'L' | 'R', age: 9, x: 0, z: 0 };
+  /** Accumulated phase of the stride, one per two steps, for sound and pictures. */
+  stride = 0;
+  cards = 0;
+  think = 0;
+  /** Run in behind: seconds left. */
+  run = 0;
+  holding = false;
+  readonly tally = { goals: 0, assists: 0, shots: 0, onTarget: 0, passes: 0, completed: 0, tackles: 0, interceptions: 0, saves: 0, fouls: 0, dribbles: 0, lost: 0, distance: 0, conceded: 0 };
+
+  constructor(
+    readonly team: Side,
+    readonly index: number,
+    public info: SquadPlayer,
+    public slot: Slot,
+  ) {}
+
+  get keeper(): boolean {
+    return this.slot.role === 'GK';
+  }
+  /** Rating as 0..1, dulled by tiredness. */
+  skill(k: Attribute): number {
+    return (this.info.attributes[k] / 99) * (1 - STAMINA.penalty * (1 - this.stamina) ** 2);
+  }
+  get speed(): number {
+    return Math.hypot(this.vx, this.vz);
+  }
+  get top(): number {
+    return lerp(MOVE.sprint[0], MOVE.sprint[1], this.info.attributes.sprintSpeed / 99) * (1 - STAMINA.penalty * (1 - this.stamina) ** 1.5);
+  }
+  /** Free to start something new. */
+  get free(): boolean {
+    return !this.act || this.act.kind === 'control' || (this.act.kind === 'kick' && this.act.done && this.act.t > this.act.at + 0.16);
+  }
+  get down(): boolean {
+    const k = this.act?.kind;
+    return k === 'fall' || k === 'slide' || k === 'dive' || k === 'rise' || k === 'stumble';
+  }
+
+  start(kind: ActKind, dur: number, at: number, yaw: number, more: Partial<Act> = {}): Act {
+    return (this.act = { kind, t: 0, dur, at, yaw, foot: this.info.foot, done: false, power: 0.5, style: '', y: 0.11, ...more });
+  }
+
+  toward(x: number, z: number, speed: number, stop = 0.35): void {
+    const dx = x - this.x;
+    const dz = z - this.z;
+    const d = Math.hypot(dx, dz);
+    if (d < stop) {
+      this.wish = 0;
+      return;
+    }
+    this.wx = dx / d;
+    this.wz = dz / d;
+    // Ease in: never faster than can be stopped in the distance left.
+    this.wish = Math.min(speed, Math.sqrt(2 * 5 * d));
+  }
+
+  place(x: number, z: number, yaw: number): void {
+    this.x = x;
+    this.z = z;
+    this.yaw = yaw;
+    this.vx = this.vz = this.wish = 0;
+    this.act = null;
+    this.order = null;
+    this.face = null;
+    this.holding = this.jockey = this.shield = this.sprint = false;
+    this.cool = this.touchCool = this.run = 0;
+  }
+
+  /** One movement step. Speed is earned by accelerating and lost by braking; direction is bought with grip. */
+  move(dt: number): void {
+    const a = this.info.attributes;
+    let wish = Math.min(this.wish, this.top);
+    let grip = 1;
+    const act = this.act;
+    if (act) {
+      act.t += dt;
+      if (act.kind === 'slide' || act.kind === 'fall') {
+        const v = this.speed;
+        const k = v > 0 ? Math.max(0, 1 - (dt * (act.kind === 'slide' && act.t < 0.6 ? 6.5 : 12)) / v) : 0;
+        this.vx *= k;
+        this.vz *= k;
+        wish = -1;
+      } else if (act.kind === 'dive' || act.kind === 'rise') wish = -1;
+      else if (act.kind === 'stumble') {
+        wish *= 0.35;
+        grip = 0.45;
+      } else if (act.kind === 'kick' || act.kind === 'header' || act.kind === 'throw') {
+        wish = act.t < act.at ? Math.min(wish, Math.max(2.4, this.speed * 0.94)) : wish * 0.75;
+      } else if (act.kind === 'tackle') wish = Math.min(wish, 3.2);
+      if (act.t >= act.dur) this.act = null;
+    }
+    if (wish >= 0) {
+      const v = this.speed;
+      const acc = lerp(MOVE.accel[0], MOVE.accel[1], a.acceleration / 99) * (1 - 0.8 * Math.pow(Math.min(1, v / this.top), 1.6)) * grip;
+      const brake = lerp(MOVE.brake[0], MOVE.brake[1], (a.balance + a.strength) / 198) * grip;
+      const turn = lerp(MOVE.turn[0], MOVE.turn[1], a.agility / 99) * grip;
+      const dx = this.wx * wish - this.vx;
+      const dz = this.wz * wish - this.vz;
+      if (v > 0.4) {
+        const tx = this.vx / v;
+        const tz = this.vz / v;
+        const along = dx * tx + dz * tz;
+        const nx = dx - along * tx;
+        const nz = dz - along * tz;
+        const n = Math.hypot(nx, nz);
+        const l = clamp(along, -brake * dt, acc * dt);
+        const m = n > 0 ? Math.min(1, (turn * dt) / n) : 0;
+        this.vx += tx * l + nx * m;
+        this.vz += tz * l + nz * m;
+      } else {
+        const d = Math.hypot(dx, dz);
+        const m = d > 0 ? Math.min(1, (acc * 1.15 * dt) / d) : 0;
+        this.vx += dx * m;
+        this.vz += dz * m;
+      }
+    }
+    this.x = clamp(this.x + this.vx * dt, -PITCH.halfWidth - 3.4, PITCH.halfWidth + 3.4);
+    this.z = clamp(this.z + this.vz * dt, -3.8, PITCH.length + 3.8);
+    const v = this.speed;
+    this.tally.distance += v * dt;
+
+    let want = this.yaw;
+    if (act && this.act && ['slide', 'fall', 'dive', 'rise'].includes(act.kind)) want = this.yaw;
+    else if (act && this.act && act.kind !== 'control' && act.kind !== 'stumble' && act.kind !== 'skill') want = act.yaw;
+    else if (this.face) want = Math.atan2(this.face.x - this.x, this.face.z - this.z);
+    else if (v > 0.7) want = Math.atan2(this.vx, this.vz);
+    else if (this.wish > 0.3) want = Math.atan2(this.wx, this.wz);
+    const rate = lerp(13, 6, v / 9) * (0.8 + 0.4 * (a.agility / 99));
+    this.yaw += clamp(angleDiff(want, this.yaw) * damp(14, dt), -rate * dt, rate * dt);
+
+    // Tiredness: sprinting costs, easy movement gives a little back.
+    const effort = v / this.top;
+    if (effort > 0.72) this.stamina -= (dt * (effort - 0.55) * 2.2) / (STAMINA.sprintSeconds * (0.55 + 0.9 * (a.stamina / 99)));
+    else if (effort < 0.45) this.stamina += dt * STAMINA.recover * (1 - effort);
+    this.stamina = clamp(this.stamina, 0.05, 1);
+    this.cool = Math.max(0, this.cool - dt);
+    this.touchCool = Math.max(0, this.touchCool - dt);
+    this.touch.age += dt;
+    this.run = Math.max(0, this.run - dt);
+  }
+}

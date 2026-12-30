@@ -10,7 +10,7 @@ export interface KitColors {
   boots: string;
   bootsAccent: string;
   text: string;
-  pattern: 'sash' | 'pinstripe' | 'fade' | 'plain';
+  pattern: 'sash' | 'pinstripe' | 'fade' | 'plain' | 'band';
 }
 
 export interface PlayerProfile {
@@ -35,7 +35,7 @@ export interface Team {
   short: string;
   kit: KitColors;
   keeperKit: KitColors;
-  emblem: 'comet' | 'ember';
+  emblem: 'comet' | 'ember' | 'beacon' | 'arch';
   takers: PlayerProfile[];
   keeper: PlayerProfile;
 }
