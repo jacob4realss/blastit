@@ -1,5 +1,5 @@
 import { clamp, damp, lerp } from '../utils/math';
-import { MOVE, PITCH, STAMINA } from './config';
+import { MOVE, PITCH, STAMINA, STRIDE } from './config';
 import type { Slot } from './formations';
 import type { Attribute, SquadPlayer } from './squads';
 
@@ -50,6 +50,19 @@ export interface Job {
   speed: number;
 }
 
+/** Seconds per stride (two steps) at a speed, measured from recorded gaits; `facing` is the cosine between body and travel. */
+export function cadence(speed: number, facing = 1): number {
+  const at = (t: readonly (readonly [number, number])[]) => {
+    let i = 1;
+    while (i < t.length - 1 && speed > t[i]![0]) i++;
+    const [a, b] = [t[i - 1]!, t[i]!];
+    return lerp(a[1], b[1], clamp((speed - a[0]) / (b[0] - a[0]), 0, 1));
+  };
+  const fwd = at(STRIDE.forward);
+  if (facing > 0.9) return fwd;
+  return facing > 0 ? lerp(at(STRIDE.side), fwd, clamp((facing - 0.45) / 0.45, 0, 1)) : lerp(at(STRIDE.side), at(STRIDE.back), clamp((-facing - 0.4) / 0.45, 0, 1));
+}
+
 export const angleDiff = (a: number, b: number): number => Math.atan2(Math.sin(a - b), Math.cos(a - b));
 
 /** One footballer's body: where it is, how it moves, what it is in the middle of. No drawing and no decisions. */
@@ -82,8 +95,9 @@ export class Footballer {
   touchCool = 0;
   /** Which foot last touched the ball, how long ago, for the animation. */
   touch = { foot: 'R' as 'L' | 'R', age: 9, x: 0, z: 0 };
-  /** Accumulated phase of the stride, one per two steps, for sound and pictures. */
+  /** Phase of the stride, 0..1: the left foot lands at 0, the right at 0.5. Touches and pictures both follow it. */
   stride = 0;
+  stepping = false;
   cards = 0;
   think = 0;
   /** Run in behind: seconds left. */
@@ -150,6 +164,32 @@ export class Footballer {
     this.cool = this.touchCool = this.run = 0;
   }
 
+  private pace(dt: number, v: number): void {
+    const kicking = this.act?.kind === 'kick' && this.act.t < this.act.at + 0.4;
+    if (v < STRIDE.still && !kicking) {
+      this.stepping = false;
+      return;
+    }
+    if (!this.stepping) {
+      this.stepping = true;
+      // Set off with the foot on the side one is going to; straight ahead, the kicking foot's partner pushes.
+      const left = this.vx * Math.cos(this.yaw) - this.vz * Math.sin(this.yaw);
+      const lead = Math.abs(left) > v * 0.35 ? (left > 0 ? 'L' : 'R') : this.info.foot;
+      if (!kicking) this.stride = lead === 'L' ? 0.62 : 0.12;
+    }
+    const facing = v > 0.1 ? (this.vx * Math.sin(this.yaw) + this.vz * Math.cos(this.yaw)) / v : 1;
+    const T = kicking ? Math.min(STRIDE.kick, cadence(v, facing)) : cadence(v, facing);
+    this.stride = (this.stride + dt / T) % 1;
+  }
+
+  /** Time the run-up so that the standing foot lands just before the ball is struck. */
+  plant(foot: 'L' | 'R', at: number): void {
+    const T = Math.min(STRIDE.kick, cadence(this.speed));
+    const lands = foot === 'R' ? 0 : 0.5;
+    this.stride = (((lands - Math.max(0.02, at - STRIDE.plant) / T) % 1) + 1) % 1;
+    this.stepping = true;
+  }
+
   /** One movement step. Speed is earned by accelerating and lost by braking; direction is bought with grip. */
   move(dt: number): void {
     const a = this.info.attributes;
@@ -202,6 +242,7 @@ export class Footballer {
     this.z = clamp(this.z + this.vz * dt, -3.8, PITCH.length + 3.8);
     const v = this.speed;
     this.tally.distance += v * dt;
+    this.pace(dt, v);
 
     let want = this.yaw;
     if (act && this.act && ['slide', 'fall', 'dive', 'rise'].includes(act.kind)) want = this.yaw;

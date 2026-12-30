@@ -47,6 +47,8 @@ export class BodyPose {
   head = new Vector3();
   foot = { L: new FootTarget(), R: new FootTarget() };
   arm = { L: new ArmTarget(), R: new ArmTarget() };
+  /** Most the hips may drop so that planted feet stay in reach, metres. */
+  sink = 9;
   /** A ball in the hands: fingers close onto its surface. */
   grip = { centre: new Vector3(), radius: 0.11, w: 0 };
 
@@ -60,6 +62,7 @@ export class BodyPose {
     this.spine.lerpVectors(a.spine, b.spine, t);
     this.look.lerpVectors(a.look, b.look, t);
     this.lookW = lerp(a.lookW, b.lookW, t);
+    this.sink = b.sink;
     this.head.lerpVectors(a.head, b.head, t);
     this.grip.centre.copy(b.grip.w > 0 ? b.grip.centre : a.grip.centre);
     this.grip.w = lerp(a.grip.w, b.grip.w, t);
@@ -171,6 +174,7 @@ export function solveBody(rig: Rig, pose: BodyPose): void {
   const { b } = rig;
   rig.root.copy(pose.pelvis);
   // Pinned feet win over the pelvis: drop or shift it until both legs can reach.
+  const lowest = pose.pelvis.y - pose.sink;
   for (let it = 0; it < 3; it++) {
     for (const s of SIDES) {
       const f = pose.foot[s];
@@ -181,7 +185,7 @@ export function solveBody(rig: Rig, pose: BodyPose): void {
       if (over > 0) {
         // Prefer sinking to sliding sideways.
         _t.normalize();
-        rig.root.y -= over / Math.max(0.5, _t.y);
+        rig.root.y = Math.max(Math.min(lowest, rig.root.y), rig.root.y - over / Math.max(0.5, _t.y));
       }
     }
   }

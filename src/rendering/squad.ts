@@ -1,14 +1,19 @@
 import { BufferGeometry, Color, Float32BufferAttribute, Group, Mesh, MeshBasicMaterial, type PerspectiveCamera, Vector3 } from 'three';
+import { cast } from '../characters/casting';
 import { type MotionWorld, OutfieldMotion } from '../animation/outfieldMotion';
+import { clips } from '../animation/library';
 import { Figure } from '../characters/figure';
-import type { RigData } from '../characters/rig';
 import { Footballer } from '../football/footballer';
 import type { FootballMatch } from '../football/match';
 import type { Club, SquadPlayer } from '../football/squads';
 import type { KitColors } from '../gameplay/teams';
+import { FootShade } from './footShade';
 import type { QualityName } from './quality';
 
 const REFEREE_KIT: KitColors = { primary: '#15171a', secondary: '#15171a', accent: '#d9e23a', shorts: '#15171a', socks: '#15171a', boots: '#17191d', bootsAccent: '#d9e23a', text: '#15171a', pattern: 'plain' };
+
+/** How tall somebody must stand on the screen, in pixels, to be drawn at the first, second and third level of detail. */
+const TALL: Record<QualityName, readonly [number, number, number]> = { low: [900, 210, 74], medium: [560, 130, 56], high: [400, 96, 42], ultra: [300, 72, 30] };
 
 interface Body {
   figure: Figure;
@@ -30,8 +35,12 @@ export class Squad {
   private wanted: string[] = [];
   private frame = 0;
   private lag = new Float32Array(23);
+  private readonly shade = new FootShade(46);
+  private tall = TALL.high;
+  private fresh = true;
 
-  constructor(private readonly rigs: Record<string, RigData>) {
+  constructor() {
+    this.root.add(this.shade.mesh);
     const official = { ...blank, name: 'Referee' };
     this.referee = new Footballer(0, 22, official, { role: 'CM', side: 0, depth: 0 });
     for (let i = 0; i < 23; i++) this.heads.push(new Vector3());
@@ -53,6 +62,7 @@ export class Squad {
   async setMatch(m: FootballMatch, quality: QualityName, progress: (k: number) => void = () => undefined): Promise<void> {
     this.clear();
     this.match = m;
+    this.tall = TALL[quality];
     const people = [...m.all.map((p) => p.info), this.referee.info];
     this.wanted = people.map((p) => p.id);
     let done = 0;
@@ -72,13 +82,12 @@ export class Squad {
     const club: Club = m.options.clubs[i < 11 ? 0 : 1];
     const keeper = p.role === 'GK';
     const kit = i === 22 ? REFEREE_KIT : keeper ? club.keeperKit : club.kit;
-    const data = this.rigs[p.look.body]!;
-    const build = p.build === 'powerful' ? 1.06 : p.build === 'slim' ? 0.96 : 1.01;
-    const figure = await Figure.create(data.bones.map((b) => b.name), club, kit, { body: p.look.body, skin: p.look.skin, hairColour: p.look.skin > 0.6 ? 0 : p.look.hairColour, shaved: p.look.hair === 3, boots: p.look.boots, gloves: keeper ? (kit.boots === '#16191c' ? '#dfe3dc' : '#23262b') : null, name: p.name, number: p.number }, p.height, build, quality === 'low' ? 512 : 1024);
+    const outfit = { team: club, kit, name: p.name, number: p.number, boots: p.look.boots, gloves: keeper ? (kit.boots === '#16191c' ? '#dfe3dc' : '#23262b') : null };
+    const figure = await Figure.create(outfit, cast(p), quality === 'low' ? 512 : quality === 'ultra' ? 2048 : 1024, quality === 'high' || quality === 'ultra');
     if (this.match !== m) return figure.dispose();
     this.bodies[i]?.figure.dispose();
-    this.bodies[i] = { figure, motion: new OutfieldMotion(data, figure.scale, i * 7 + p.number), id: p.id };
-    this.root.add(figure.mesh);
+    this.bodies[i] = { figure, motion: new OutfieldMotion(figure.rigData, figure.scale, i * 7 + p.number, clips(), i < 22 ? p : undefined), id: p.id };
+    this.root.add(figure.root);
   }
 
   /** Substitutes come on in their own shirt. */
@@ -92,9 +101,21 @@ export class Squad {
     });
   }
 
-  /** Bodies drawn in full detail. */
-  get near(): number {
-    return this.bodies.filter((b) => b?.figure.near).length;
+  /** Bodies drawn at each level of detail. */
+  get levels(): number[] {
+    return [0, 1, 2, 3].map((l) => this.bodies.filter((b) => b?.figure.visible && b.figure.level === l).length);
+  }
+  setQuality(q: QualityName): void {
+    this.tall = TALL[q];
+  }
+
+  /** Level of detail from the height on the screen, with some give so nobody flickers between two. */
+  private detail(f: Figure, d: number, camera: PerspectiveCamera, pixels: number, soft: boolean): number {
+    const px = (1.8 * pixels) / (2 * Math.max(d, 0.5) * Math.tan((camera.fov * Math.PI) / 360));
+    let l = 0;
+    while (l < 3 && px < this.tall[l]! * (l < f.level ? 1.08 : l === f.level ? 0.92 : 1)) l++;
+    f.show(l, soft);
+    return px;
   }
 
   /** A match is on, even while something else is being shown. */
@@ -102,7 +123,12 @@ export class Squad {
     return this.match !== null;
   }
 
+  /** The picture jumps: nothing may dissolve across it. */
+  cutPicture(): void {
+    this.fresh = true;
+  }
   cut(): void {
+    this.fresh = true;
     this.bodies.forEach((b) => b?.motion.reset());
     const m = this.match;
     if (m && !m.live) this.referee.place(m.ball.x + (m.ball.x > 20 ? -8 : 8), m.ball.z + 5, 0);
@@ -134,7 +160,7 @@ export class Squad {
   }
 
   /** Advance every body to the state the match is in now. */
-  update(dt: number, ball: Vector3, camera: PerspectiveCamera, nearRange: number): void {
+  update(dt: number, ball: Vector3, camera: PerspectiveCamera, pixels: number): void {
     const m = this.match;
     if (!m) return;
     this.frame++;
@@ -143,13 +169,15 @@ export class Squad {
       const b = this.bodies[i];
       if (!b) continue;
       const p = i === 22 ? this.referee : m.all[i]!;
-      b.figure.mesh.visible = !p.out;
-      if (p.out) continue;
-      const far = Math.hypot(camera.position.x - p.x, camera.position.y - 1, camera.position.z - p.z) * (camera.fov / 40);
-      b.figure.near = far < nearRange;
+      b.figure.visible = !p.out;
+      if (p.out) {
+        this.shade.hide(i);
+        continue;
+      }
+      const px = this.detail(b.figure, Math.hypot(camera.position.x - p.x, camera.position.y - 1, camera.position.z - p.z), camera, pixels, !this.fresh);
       this.lag[i]! += dt;
       // Those in the distance are animated every other frame.
-      if (far > nearRange * 1.7 && (this.frame + i) % 2 && !p.act) continue;
+      if (px < this.tall[2] && (this.frame + i) % 2 && !p.act && !this.fresh) continue;
       const g = i < 22 && p.keeper ? m.guards[p.team] : null;
       const w = _w;
       w.ball = ball;
@@ -157,23 +185,33 @@ export class Squad {
       w.time = m.time;
       w.hands = p.holding || p.act?.kind === 'throw' || (!!m.restart && !m.restart.taken && m.restart.kind === 'throwIn' && m.restart.taker === p && m.setPiece && Math.hypot(ball.x - p.x, ball.z - p.z) < 0.9);
       w.dive = g?.dive ? { hips: g.hips, hands: g.hands, style: g.dive.style, t: g.dive.t, dur: g.dive.dur } : null;
-      b.motion.update(Math.min(this.lag[i]!, 0.1), p, w);
+      w.live = m.live;
+      w.owner = i < 22 && m.carrier === p;
+      const step = Math.min(this.lag[i]!, 0.1);
+      b.motion.update(step, p, w);
       this.lag[i] = 0;
-      b.figure.pose(b.motion.rig);
+      b.figure.pose(b.motion.rig, step);
       const rig = b.motion.rig;
       this.heads[i]!.copy(rig.pos[rig.b.head]!).multiplyScalar(b.figure.scale);
+      this.shade.set(i, rig, b.figure.scale);
     }
+    this.shade.flush();
+    this.fresh = false;
   }
 
   /** After a replay frame was written into the rigs. */
-  posed(camera: PerspectiveCamera, nearRange: number): void {
+  posed(dt: number, camera: PerspectiveCamera, pixels: number): void {
     this.bodies.forEach((b, i) => {
-      if (!b?.figure.mesh.visible) return;
+      if (!b) return;
+      if (!b.figure.visible) return this.shade.hide(i);
       const { rig } = b.motion;
-      b.figure.pose(rig);
+      b.figure.pose(rig, dt);
       this.heads[i]!.copy(rig.pos[rig.b.head]!).multiplyScalar(b.figure.scale);
-      b.figure.near = this.heads[i]!.distanceTo(camera.position) * (camera.fov / 40) < nearRange;
+      this.detail(b.figure, this.heads[i]!.distanceTo(camera.position), camera, pixels, !this.fresh);
+      this.shade.set(i, rig, b.figure.scale);
     });
+    this.shade.flush();
+    this.fresh = false;
   }
 
   mark(show: boolean, camera: PerspectiveCamera, next = true): void {
@@ -199,9 +237,10 @@ export class Squad {
   }
   dispose(): void {
     this.clear();
+    this.shade.dispose();
     this.markers.forEach((m) => (m.geometry.dispose(), (m.material as MeshBasicMaterial).dispose()));
   }
 }
-const _w: MotionWorld = { ball: new Vector3(), ballVel: new Vector3(), time: 0, dive: null, hands: false };
+const _w: MotionWorld = { ball: new Vector3(), ballVel: new Vector3(), time: 0, dive: null, hands: false, live: false, owner: false };
 const even = new Proxy({}, { get: () => 75 }) as SquadPlayer['attributes'];
 const blank: SquadPlayer = { id: 'referee', name: '', number: 0, role: 'CM', height: 1.82, weight: 78, build: 'average', foot: 'R', attributes: even, look: { body: 'striker_a', skin: 0.3, hair: 0, hairColour: 1, boots: '#17191d', tape: false } };

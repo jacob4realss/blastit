@@ -154,7 +154,7 @@ function weave(g: CanvasRenderingContext2D, w: number, h: number, amount: number
 }
 
 /** Jersey sheet: left half is the front, right half the back. `box` = [halfWidth, bottomY, topY] in metres. */
-export function jerseyTexture(team: Team, kit: KitColors, name: string, number: number, box: [number, number, number]): CanvasTexture {
+export function jerseyTexture(team: Team, kit: KitColors, name: string, number: number, box: [number, number, number], collar = true): CanvasTexture {
   const [half, y0, y1] = box;
   return colorTexture(2048, 1024, (g, W, H) => {
     const sx = W / (4 * half);
@@ -206,16 +206,46 @@ export function jerseyTexture(team: Team, kit: KitColors, name: string, number: 
         }
         g.restore();
       }
-    } else if (kit.pattern === 'band') {
-      // One broad stripe down the middle, front and back, edged in white.
+    } else if (kit.pattern === 'chevron') {
+      // Tonal chevrons that open out toward the hem.
       for (const b of [false, true])
-        for (const [w, col] of [[0.128, kit.accent], [0.104, kit.secondary]] as const) {
-          g.fillStyle = col;
-          g.fillRect(px(0, b) - (w / 2) * sx, 0, w * sx, H);
+        for (let i = 0; i < 9; i++) {
+          const y = 1.34 - i * 0.062;
+          const h = 0.012 + i * 0.0036;
+          g.globalAlpha = 0.35 + 0.07 * i;
+          g.fillStyle = kit.secondary;
+          g.beginPath();
+          g.moveTo(px(-0.36, b), py(y + 0.13));
+          g.lineTo(px(0, b), py(y - 0.02));
+          g.lineTo(px(0.36, b), py(y + 0.13));
+          g.lineTo(px(0.36, b), py(y + 0.13 - h));
+          g.lineTo(px(0, b), py(y - 0.02 - h));
+          g.lineTo(px(-0.36, b), py(y + 0.13 - h));
+          g.fill();
         }
+      g.globalAlpha = 1;
+    } else if (kit.pattern === 'arcade') {
+      // Rows of small arches, like the club's emblem, fading up into the plain cloth.
+      g.strokeStyle = kit.secondary;
+      for (const b of [false, true])
+        for (let r = 0; r < 12; r++) {
+          g.globalAlpha = Math.min(0.85, 0.16 + r * 0.07);
+          g.lineWidth = 4 + r * 0.35;
+          for (let c = -9; c <= 9; c++) {
+            const x = (c + (r % 2) / 2) * 0.042;
+            const y = 1.36 - r * 0.052;
+            g.beginPath();
+            g.moveTo(px(x - 0.015, b), py(y - 0.036));
+            g.lineTo(px(x - 0.015, b), py(y - 0.012));
+            g.bezierCurveTo(px(x - 0.015, b), py(y + 0.008), px(x + 0.015, b), py(y + 0.008), px(x + 0.015, b), py(y - 0.012));
+            g.lineTo(px(x + 0.015, b), py(y - 0.036));
+            g.stroke();
+          }
+        }
+      g.globalAlpha = 1;
     }
-    // Collar
-    for (const b of [false, true]) {
+    // A collar is drawn only on shirts that do not have a sewn one.
+    for (const b of collar ? [false, true] : []) {
       g.strokeStyle = kit.accent;
       g.lineWidth = 0.02 * sx;
       g.beginPath();
@@ -241,12 +271,16 @@ export function jerseyTexture(team: Team, kit: KitColors, name: string, number: 
       g.fill();
     }
     g.font = `800 ${0.09 * sy}px "Barlow Condensed", "Arial Narrow", sans-serif`;
-    at(0, 1.27, false, () => g.fillText(String(number), 0, 0));
+    const digits = number ? String(number) : '';
+    if (kit.sponsor) {
+      g.font = `800 ${0.066 * sy}px "Helvetica Neue", Arial, sans-serif`;
+      at(0, 1.235, false, () => g.fillText(kit.sponsor!, 0, 0, 0.27 * sy));
+    } else at(0, 1.27, false, () => g.fillText(digits, 0, 0));
     g.font = `800 ${0.27 * sy}px "Barlow Condensed", "Arial Narrow", sans-serif`;
-    at(0, 1.2, true, () => g.fillText(String(number), 0, 0));
+    at(0, 1.2, true, () => g.fillText(digits, 0, 0));
     g.font = `700 ${0.058 * sy}px "Barlow Condensed", "Arial Narrow", sans-serif`;
     const last = (name.split(' ').pop() ?? name).toUpperCase();
-    at(0, 1.405, true, () => g.fillText(last, 0, 0, 0.32 * sy));
+    at(0, 1.405, true, () => g.fillText(last, 0, 0, 0.27 * sy));
     // Stitching
     g.strokeStyle = 'rgba(0,0,0,0.28)';
     g.lineWidth = 1.4;
@@ -262,18 +296,20 @@ export function jerseyTexture(team: Team, kit: KitColors, name: string, number: 
   });
 }
 
-export function shortsTexture(kit: KitColors, number: number): CanvasTexture {
+export function shortsTexture(kit: KitColors, number: number, stripes = true): CanvasTexture {
   return colorTexture(1024, 512, (g, W, H) => {
     g.fillStyle = kit.shorts;
     g.fillRect(0, 0, W, H);
     g.fillStyle = kit.accent === kit.shorts ? kit.primary : kit.accent;
-    for (const x of [0, 0.5, 1]) g.fillRect(x * W - 12, 0, 24, H);
+    if (stripes) for (const x of [0, 0.5, 1]) g.fillRect(x * W - 12, 0, 24, H);
+    // Without a side stripe the hem carries the club's colour.
+    else g.fillRect(0, H * 0.965, W, H * 0.02);
     g.fillStyle = 'rgba(0,0,0,0.22)';
     g.fillRect(0, 0, W, 26);
     g.fillStyle = kit.shorts === '#d5482a' ? kit.primary : kit.text;
     g.font = '800 74px "Barlow Condensed", "Arial Narrow", sans-serif';
     g.textAlign = 'center';
-    g.fillText(String(number), W * 0.13, H * 0.72);
+    if (number) g.fillText(String(number), W * 0.13, H * 0.72);
     g.strokeStyle = 'rgba(0,0,0,0.3)';
     g.setLineDash([5, 4]);
     g.strokeRect(-4, -4, W + 8, H - 10);
@@ -393,7 +429,7 @@ function creases(g: CanvasRenderingContext2D, seed: number, list: [x: number, y:
 
 export function jerseyRelief(team: Team, name: string, number: number, box: [number, number, number]): HTMLCanvasElement {
   const kit = reliefKit();
-  const t = jerseyTexture({ ...team, kit, keeperKit: kit }, kit, name, number, box);
+  const t = jerseyTexture({ ...team, kit, keeperKit: kit }, kit, name, number, box, !!name);
   const c = t.image as HTMLCanvasElement;
   t.dispose();
   const g = c.getContext('2d')!;

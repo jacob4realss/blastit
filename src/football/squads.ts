@@ -86,8 +86,8 @@ function club(id: string, name: string, short: string, emblem: Team['emblem'], k
 export const CLUBS: [Club, Club] = [
   club(
     'algiers', 'Algiers', 'ALG', 'beacon',
-    { primary: '#0c7a43', secondary: '#0a6437', accent: '#f4f6f1', shorts: '#f1f3ee', socks: '#0c7a43', boots: '#e9ece8', bootsAccent: '#0c7a43', text: '#ffffff', pattern: 'sash' },
-    { primary: '#f0a51e', secondary: '#c97f10', accent: '#1c1a16', shorts: '#1c1a16', socks: '#f0a51e', boots: '#16191c', bootsAccent: '#f0a51e', text: '#1a1408', pattern: 'fade' },
+    { primary: '#0f6b40', secondary: '#0a4f2f', accent: '#eef0ea', shorts: '#e8eae4', socks: '#0f6b40', boots: '#e9ece8', bootsAccent: '#0f6b40', text: '#f7f8f4', pattern: 'chevron', sponsor: 'voltra' },
+    { primary: '#dd9a24', secondary: '#b5730f', accent: '#1c1a16', shorts: '#1c1a16', socks: '#dd9a24', boots: '#16191c', bootsAccent: '#dd9a24', text: '#1a1408', pattern: 'fade', sponsor: 'voltra' },
     squad('alg', 4101, [0.25, 0.4, 0.15, 0.5, 0.3, 0.7, 0.2, 0.35], [
       ['Anis Belharoud', 1, 'GK', 'R', 2], ['Idir Tamzerit', 3, 'LB', 'L', 1], ['Nassim Guerfala', 4, 'CB', 'R', 2], ['Walid Achouren', 5, 'CB', 'L', 0], ['Rayan Ouzmane', 2, 'RB', 'R', 1],
       ['Zaki Meddouri', 8, 'CM', 'R', 2], ['Ilyes Harchoub', 6, 'DM', 'R', 1], ['Samy Derrakhi', 10, 'CM', 'L', 4, { vision: 89, longPassing: 86 }], ['Lotfi Sahnouri', 11, 'LW', 'R', 3, { dribbling: 91 }], ['Karim Zerguat', 9, 'ST', 'R', 3], ['Amine Boukhessa', 7, 'RW', 'L', 3, { finishing: 83 }],
@@ -96,8 +96,8 @@ export const CLUBS: [Club, Club] = [
   ),
   club(
     'paris', 'Paris', 'PAR', 'arch',
-    { primary: '#14245c', secondary: '#c8202f', accent: '#f5f5f5', shorts: '#0d1738', socks: '#14245c', boots: '#17191d', bootsAccent: '#c8202f', text: '#ffffff', pattern: 'band' },
-    { primary: '#e0559a', secondary: '#a92f6c', accent: '#ffe3f0', shorts: '#2a1020', socks: '#e0559a', boots: '#f0f0f0', bootsAccent: '#e0559a', text: '#22081a', pattern: 'fade' },
+    { primary: '#1a2a5e', secondary: '#2b428c', accent: '#d8434a', shorts: '#141f47', socks: '#1a2a5e', boots: '#17191d', bootsAccent: '#d8434a', text: '#f5f5f5', pattern: 'arcade', sponsor: 'lumenfold' },
+    { primary: '#c9588f', secondary: '#963863', accent: '#ffe3f0', shorts: '#2a1020', socks: '#c9588f', boots: '#f0f0f0', bootsAccent: '#c9588f', text: '#22081a', pattern: 'fade', sponsor: 'lumenfold' },
     squad('par', 7733, [0.05, 0.85, 0.1, 0.6, 0, 0.95, 0.15, 0.4], [
       ['Lucas Fervanne', 1, 'GK', 'R', 2], ['Malik Soumarel', 12, 'LB', 'L', 2], ['Hugo Delvaunay', 5, 'CB', 'L', 1], ['Moussa Diarangel', 4, 'CB', 'R', 3], ['Theo Marchelin', 2, 'RB', 'R', 0],
       ['Adrien Quessart', 8, 'CM', 'R', 2], ['Jules Ormandin', 6, 'DM', 'L', 2], ['Enzo Talavigne', 10, 'CM', 'R', 3, { dribbling: 88 }], ['Bastien Loriquet', 7, 'LW', 'R', 2], ['Kevin Dorcelot', 9, 'ST', 'L', 3, { sprintSpeed: 92 }], ['Elias Vantoure', 11, 'RW', 'L', 3],

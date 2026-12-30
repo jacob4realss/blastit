@@ -10,7 +10,9 @@ export interface KitColors {
   boots: string;
   bootsAccent: string;
   text: string;
-  pattern: 'sash' | 'pinstripe' | 'fade' | 'plain' | 'band';
+  pattern: 'sash' | 'pinstripe' | 'fade' | 'plain' | 'chevron' | 'arcade';
+  /** Invented sponsor across the chest. */
+  sponsor?: string;
 }
 
 export interface PlayerProfile {

@@ -470,4 +470,5 @@ def main():
     sys.exit(any(j.exitcode for j in jobs))
 
 
-main()
+if __name__ == '__main__':
+    main()

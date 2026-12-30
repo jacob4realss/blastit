@@ -9,7 +9,7 @@ const js = html.match(/<script[^>]+src="\.\/(assets\/[^"]+\.js)"[^>]*><\/script>
 const css = html.match(/<link[^>]+href="\.\/(assets\/[^"]+\.css)"[^>]*>/);
 if (!js || !css) throw new Error('dist/index.html does not look as expected; run npm run build first');
 const style = readFileSync(`dist/${css[1]}`, 'utf8').replace(/url\((?:\.\/)?([^)"']+\.woff2)\)/g, (_, f) => `url(${uri(`dist/assets/${f}`)})`);
-const assets = Object.fromEntries(readdirSync('dist/assets/characters').map((f) => [f, uri(`dist/assets/characters/${f}`)]));
+const assets = Object.fromEntries(['characters', 'motion'].flatMap((d) => readdirSync(`dist/assets/${d}`).map((f) => [f, uri(`dist/assets/${d}/${f}`)])));
 const code = readFileSync(`dist/${js[1]}`, 'utf8').replaceAll('</script', '<\\/script');
 // Replacement functions: the code itself contains "$&"-like sequences.
 html = html

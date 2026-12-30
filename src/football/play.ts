@@ -92,6 +92,7 @@ export class Play {
     if (p.holding || m.restart?.taker === p) {
       if (!p.holding && Math.hypot(m.ball.x - p.x, m.ball.z - p.z) > 1.05) return;
       p.start(o.type === 'throw' ? 'throw' : 'kick', w + KICK.recover, w, dir, { power: o.power, style: o.type, y: m.ball.y, foot: p.info.foot });
+      if (o.type !== 'throw') p.plant(p.info.foot, w);
       return;
     }
     const at = near(w);
@@ -100,6 +101,7 @@ export class Play {
       // +side is the body's left. Use the better foot unless the ball is clearly on the other one.
       const foot = side > 0.22 ? 'L' : side < -0.22 ? 'R' : p.info.foot;
       p.start('kick', w + KICK.recover, w, dir, { power: o.power, style: o.type, y: at.y, foot });
+      p.plant(foot, w);
       return;
     }
     const h = near(KICK.windup.header);

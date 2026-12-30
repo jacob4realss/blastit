@@ -46,7 +46,7 @@ export class Diagnostics {
       `draws   ${i.render.calls}  tris ${(i.render.triangles / 1e6).toFixed(2)} M  scale ${g.stage.pipeline.resolutionScale.toFixed(2)}`,
       `memory  ${i.memory.geometries} geometries  ${i.memory.textures} textures`,
       heap ? `heap    ${(heap.usedJSHeapSize / 1048576).toFixed(0)} MB` : '',
-      k ? `match   ${k.state} ${k.clock.text}  players ${k.all.filter((q) => !q.out).length}  near bodies ${g.stage.squad.near}` : '',
+      k ? `match   ${k.state} ${k.clock.text}  players ${k.all.filter((q) => !q.out).length}  detail ${g.stage.squad.levels.join('/')}` : '',
       k ? `cost    computer players ${k.aiMs.toFixed(3)} ms per step  drawing setup ${g.kick!.drawMs.toFixed(2)} ms` : '',
       `state   ${g.match?.state ?? (k ? 'football' : 'menu')}`,
       p && b ? `ball    ${b.ballPos.toArray().map((v) => v.toFixed(2)).join(' ')}  ${b.ballVel.length().toFixed(1)} m/s  spin ${b.ballSpin.length().toFixed(0)} rad/s` : '',

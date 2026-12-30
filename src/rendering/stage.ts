@@ -1,7 +1,8 @@
 import { AmbientLight, CubeCamera, DirectionalLight, HalfFloatType, HemisphereLight, PerspectiveCamera, PMREMGenerator, Scene, Vector3, WebGLCubeRenderTarget, type Mesh } from 'three';
 import { CharacterModel } from '../characters/characterModel';
 import { Rig, type RigData } from '../characters/rig';
-import { assetUrl } from '../core/assets';
+import { assetUrl, motionUrl } from '../core/assets';
+import { useClips } from '../animation/library';
 import { BALL } from '../core/config';
 import { TEAMS, type PlayerProfile, type Team } from '../gameplay/teams';
 import type { GoalNet } from '../physics/net';
@@ -26,9 +27,11 @@ import { QUALITY, type QualityName } from './quality';
 import { Weather } from './weather';
 
 export const RIG_NAMES = ['striker_a', 'striker_b', 'keeper_a', 'keeper_b'] as const;
+/** Skeletons and the recorded movement that drives them. */
 export async function loadRigs(): Promise<Record<string, RigData>> {
   const out: Record<string, RigData> = {};
   await Promise.all(RIG_NAMES.map(async (n) => (out[n] = (await (await fetch(assetUrl(`${n}.rig.json`))).json()) as RigData)));
+  useClips(await (await fetch(motionUrl())).arrayBuffer());
   return out;
 }
 
@@ -81,7 +84,7 @@ export class Stage {
     this.farGoal = new GoalView(farNet);
     this.farGoal.root.rotation.y = Math.PI;
     this.farGoal.root.position.z = 105;
-    this.squad = new Squad(rigs);
+    this.squad = new Squad();
     this.ball = createBall();
     this.stadium = new Stadium([TEAMS[0].kit.accent, TEAMS[1].kit.accent]);
     this.buildGround();
@@ -210,6 +213,7 @@ export class Stage {
     this.applyShadows();
     this.buildCrowd();
     this.pipeline.setQuality(QUALITY[name]);
+    this.squad.setQuality(name);
   }
 
   /** Load (once) the body, kit, name and number of one player. */
@@ -276,11 +280,6 @@ export class Stage {
       this.ring.mesh.visible = false;
     } else if (this.taker && this.keeper) this.scene.add(this.taker.root, this.keeper.root);
   }
-  /** How far away, in metres at a normal lens, players keep their full detail. */
-  get nearRange(): number {
-    return { low: 12, medium: 24, high: 34, ultra: 48 }[this.quality];
-  }
-
   /** The nets as they are, or as they were filmed. */
   showNets(near: Float32Array | null, far: Float32Array | null): void {
     this.goal.update(near);

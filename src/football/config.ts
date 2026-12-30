@@ -41,6 +41,18 @@ export const STAMINA = {
   penalty: 0.16,
 } as const;
 
+/** Seconds per stride by speed (m/s): measured from motion capture, the last forward value from sprinters' cadence. */
+export const STRIDE = {
+  forward: [[0.3, 1.45], [1.37, 1.12], [2.21, 0.84], [3.56, 0.74], [4.46, 0.65], [8.7, 0.47]],
+  side: [[0.3, 1.0], [1.16, 0.77], [2.85, 0.48], [4.5, 0.42]],
+  back: [[0.3, 1.3], [1.2, 1.0], [2, 0.68], [4.5, 0.52]],
+  /** Below this a player is standing. */
+  still: 0.34,
+  /** Longest stride while striking the ball, and how long before contact the standing foot lands. */
+  kick: 0.62,
+  plant: 0.11,
+} as const;
+
 export const TOUCH = {
   reach: 0.78,
   /** Share of that reach left to an opponent for a pass going by at 13 m/s. */

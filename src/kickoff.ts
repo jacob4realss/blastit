@@ -335,10 +335,10 @@ export class KickOff {
     if (this.clips.length) {
       const c = this.clips[0]!;
       const bodies = squad.bodies;
-      const [near, far] = this.tape.show(this.clipT, bodies.map((b) => b!.motion.rig), ball, this.turn, (i, on) => (bodies[i]!.figure.mesh.visible = on));
+      const [near, far] = this.tape.show(this.clipT, bodies.map((b) => b!.motion.rig), ball, this.turn, (i, on) => (bodies[i]!.figure.visible = on));
       st.showNets(near ?? st.restingNet, far ?? st.restingNet);
       const goal = m.goals[m.goals.length - 1]!;
-      squad.posed(st.camera, st.nearRange);
+      squad.posed(dt, st.camera, st.pipeline.pixelHeight);
       this.cam.update(dt, { kind: 'replay', view: c.view, goalZ: m.goalZ(goal.team), head: squad.heads[m.all.indexOf(goal.scorer)]! }, ball, _zero, 0, null);
       squad.mark(false, st.camera);
     } else {
@@ -348,7 +348,7 @@ export class KickOff {
       const h = m.humans[0] ?? m.humans[1];
       const attack = h ? m.dir[h.team] : m.possession !== null ? m.dir[m.possession] : m.dir[0];
       this.cam.update(dt, this.scene(), ball, m.live ? m.world.ballVel : _zero, attack, h?.player ?? null);
-      squad.update(dt, ball, st.camera, st.nearRange);
+      squad.update(dt, ball, st.camera, st.pipeline.pixelHeight);
       const playing = m.live || m.setPiece;
       squad.mark(playing, st.camera, f.nextMarker);
       if (dt > 0) this.tape.record(m.time, squad.bodies.map((b, i) => (b && !(i < 22 && m.all[i]!.out) ? b.motion.rig : null)), ball, this.turn, [m.world.net, m.world.farNet]);
