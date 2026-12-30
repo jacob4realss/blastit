@@ -292,7 +292,7 @@ export class FootballMatch {
       const t0 = now();
       this.brains[0].update(dt * MOVE.every);
       this.brains[1].update(dt * MOVE.every);
-      this.aiMs = now() - t0;
+      this.aiMs += (now() - t0 - this.aiMs) * 0.03; // browsers round the clock, so average
       this.play.act();
       for (const p of this.all) if (!p.out) p.move(dt * MOVE.every);
       this.play.separate(dt * MOVE.every);

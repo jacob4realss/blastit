@@ -168,3 +168,50 @@ test('training: free kicks and corners are playable', async ({ page }) => {
   });
   expect(r).toEqual({ free: 'DIRECT_FREE_KICK', struck: true, live: true, again: 'DIRECT_FREE_KICK' });
 });
+
+test('a substitute comes on at the next stop, and a draw goes to a shootout', async ({ page }) => {
+  await open(page, 'football=cpu&nointro&noreplay&seed=11');
+  const r = await page.evaluate(async () => {
+    const w = window as any;
+    const g = w.game;
+    const m = g.kick.match;
+    const items = () => [...document.querySelectorAll('.menu.on .item')] as HTMLElement[];
+    const click = (t: string) => items().find((e) => e.textContent!.includes(t))!.click();
+    const out: any = {};
+    await w.run(20, () => m.live);
+    g.togglePause();
+    await w.run(0.1);
+    click('Team management');
+    await w.run(0.1);
+    const off = m.teams[0][9].info.name;
+    const row = items().find((e) => e.textContent!.includes(off))!;
+    row.focus();
+    dispatchEvent(new KeyboardEvent('keydown', { code: 'ArrowRight', key: 'ArrowRight', bubbles: true }));
+    document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { code: 'ArrowRight', key: 'ArrowRight', bubbles: true }));
+    out.waiting = g.kick.pending.length;
+    g.resume();
+    await w.run(0.5);
+    out.early = m.teams[0][9].info.name === off;
+    m.world.resetBall(new m.ball.constructor(33, 0.11, 60));
+    m.world.launch(new m.ball.constructor(12, 0, 0), new m.ball.constructor());
+    m.all.forEach((p: any) => p.place(-10, p.z, 0));
+    await w.run(20, () => m.teams[0][9].info.name !== off);
+    out.on = m.teams[0][9].info.name !== off && m.subsLeft[0];
+    await w.run(20, () => m.live);
+    const body = g.stage.squad.bodies.filter((b: any) => b).length;
+    out.body = body;
+    for (const half of [1, 2]) {
+      while (m.clock.half === half && m.clock.elapsed < 89.9) m.clock.tick();
+      if (half === 1) { await w.run(40, () => m.state === 'HALFTIME'); g.kick.skip(); await w.run(40, () => m.live && m.clock.half === 2); }
+    }
+    await w.run(40, () => m.state === 'MATCH_STATISTICS');
+    await w.run(0.2);
+    out.title = document.querySelector('.menu.on h1')!.textContent;
+    click('Penalty shootout');
+    for (let i = 0; i < 400 && !g.match; i++) await new Promise((d) => setTimeout(d, 25));
+    await w.run(1);
+    out.shootout = [g.kick === null, g.match?.options.mode, g.match?.options.teams.map((t: any) => t.name).join('-')];
+    return out;
+  });
+  expect(r).toEqual({ waiting: 1, early: true, on: 2, body: 23, title: 'A draw', shootout: [true, 'versus', 'Algiers-Paris'] });
+});

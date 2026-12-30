@@ -1,8 +1,11 @@
 # Development status
 
 ## Working and tested
+The rows below are the shootout and what both games share. The eleven-a-side match has its own list: [docs/KICKOFF.md](docs/KICKOFF.md).
+
 | Area | State | Checked by |
 |---|---|---|
+| **Kick Off**: eleven a side, two 90-second halves, training drills | done | 24 unit tests, 5 browser tests and a touch test, 37 whole simulated matches, screenshots |
 | Ball flight, drag, Magnus, posts, line calls | done | unit tests |
 | Net with shear, bending and friction that holds the ball | done | 80 random shots, none escape; chip against power test |
 | Aim, power, shot types, dispersion | done | unit tests; `tools/sim/wide.ts` |

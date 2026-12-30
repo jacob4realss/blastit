@@ -111,7 +111,7 @@ test('unplugging pauses, and remapped controls survive a reload', async ({ page 
   await page.evaluate(async () => { const w = window as any; await w.run(0.5); w.pad.connected = false; await w.run(0.1); });
   await expect(page.getByRole('heading', { name: 'Paused' })).toBeVisible();
   await page.getByRole('button', { name: 'Settings' }).click();
-  await page.getByRole('button', { name: /^Controls/ }).click();
+  await page.getByRole('button', { name: /^Penalty controls/ }).click();
   const row = page.locator('.items h3', { hasText: 'Keyboard, player one' }).locator('~ button', { hasText: 'Panenka' }).first();
   await row.click();
   await page.keyboard.press('KeyG');

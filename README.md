@@ -1,12 +1,37 @@
-# Eleven Metres
+# Eleven
 
-An original 3D penalty-shootout simulator for the browser. Three.js, Rapier, TypeScript, Vite.
+An original 3D football game for the browser: a full eleven-a-side match in two 90-second halves, and a penalty-shootout simulator. Three.js, Rapier, TypeScript, Vite.
 
     npm install
     npm run dev          # http://localhost:5173
     npm run build && npm run preview
 
 Needs WebGL 2 with hardware acceleration. Controllers: connect by USB or Bluetooth, then press any button.
+
+## Kick Off
+
+Player against computer, two players on one screen, or computer against computer. Algiers or Paris, six formations, six levels.
+
+| DualShock 4 | With the ball | Without it | Keyboard one | Keyboard two |
+|---|---|---|---|---|
+| Left stick | move | move | WASD | arrows |
+| Cross | pass | contain | K | num 2 |
+| Circle | shoot (hold for power) | tackle | L | num 6 |
+| Square | lob, cross | slide | J | num 4 |
+| Triangle | through ball | keeper comes out | I | num 8 |
+| L1 | send a team-mate running, or modify | change player | Q | num 7 |
+| R1 | finesse, or modify | second defender presses | E | num 9 |
+| L2 | shield, close control | jockey | C | num 0 |
+| R2 | sprint | sprint | Left Shift | Right Shift |
+| Right stick | skill moves | change player by direction | 1 player: arrows | |
+| D-pad | tactics | tactics | 1 to 4 | |
+| Touchpad / V | camera | camera | V | V |
+
+On a phone: left thumb moves (drag past the rim to sprint), buttons on the right; swipe the picture for skills.
+
+Shooting has no ring: holding sets the power, the stick picks the side. Match controls can be remapped in Settings.
+
+## Penalty Shootout
 
 | | DualShock 4, taker | DualShock 4, goalkeeper | Keyboard, player one |
 |---|---|---|---|

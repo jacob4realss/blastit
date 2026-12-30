@@ -154,7 +154,7 @@ body { touch-action: none; -webkit-touch-callout: none; -webkit-user-select: non
 .touching .pcard.who0:has(~ *) { display: grid; top: calc(56px + env(safe-area-inset-top, 0px)); bottom: auto; width: 200px; padding: 5px 10px 6px; }
 .touching .radar { width: calc(min(170px, 24vw) * var(--k, 1)); bottom: 8px; }
 @media (max-width: 640px) { .mboard { font-size: .85rem; } .mboard span { padding: 5px 8px; } .notice { top: 20vh; } .ratings { grid-template-columns: 1fr; } }
-@media (orientation: portrait) { .touching .radar { bottom: auto; top: calc(58px + env(safe-area-inset-top, 0px)); left: auto; right: 12px; translate: none; width: 42vw; } }
+@media (orientation: portrait) { .touching .radar { bottom: auto; top: calc(58px + env(safe-area-inset-top, 0px)); left: auto; right: 12px; translate: none; width: 42vw; } } @media (orientation: portrait) { .touching .notice:not(.big) { top: calc(58px + 34vw); } }
 @media (max-height: 560px) { .sheet { padding: 10px 4px; } .sheet .stats th, .sheet .stats td { padding: 3px 0; } }
 
 /* match overlay */

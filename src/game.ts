@@ -372,6 +372,9 @@ export class Game {
     const dt = Math.min(0.25, Math.max(0, (now - this.last) / 1000));
     this.last = now;
     this.clock += dt;
+    // Count every pass of the frame, not only the last one.
+    this.stage.pipeline.renderer.info.autoReset = false;
+    this.stage.pipeline.renderer.info.reset();
     this.devices.poll(now);
     this.pollMenuPad(now);
     this.stage.pipeline.adapt(dt * 1000);
