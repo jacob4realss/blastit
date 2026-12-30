@@ -5,15 +5,18 @@ test.afterEach(quiet);
 
 test('keyboard menus lead to a shootout and back', async ({ page }) => {
   await open(page);
-  await expect(page.getByRole('heading', { name: 'Eleven Metres' })).toBeVisible();
-  await expect(page.locator(':focus')).toContainText('Shootout');
+  await expect(page.getByRole('heading', { name: 'ELEVEN' })).toBeVisible();
+  await expect(page.locator(':focus')).toContainText('Kick Off');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.panel')).toHaveAttribute('data-screen', 'shootout');
   await page.keyboard.press('Enter');
   await expect(page.locator('.panel')).toHaveAttribute('data-screen', 'setup');
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('ArrowRight');
   await expect(page.locator(':focus output')).toHaveText('Solane Athletic');
   await page.keyboard.press('Escape');
-  await expect(page.locator('.panel')).toHaveAttribute('data-screen', 'main');
+  await expect(page.locator('.panel')).toHaveAttribute('data-screen', 'shootout');
   await page.keyboard.press('Enter');
   await page.keyboard.press('Enter');
   await page.evaluate(() => (window as any).run(20, () => (window as any).game.match?.state === 'PLAYER_SELECTION'));
@@ -21,7 +24,7 @@ test('keyboard menus lead to a shootout and back', async ({ page }) => {
   await page.keyboard.press('Escape');
   await expect(page.getByRole('heading', { name: 'Paused' })).toBeVisible();
   await page.getByRole('button', { name: 'Leave match' }).click();
-  await expect(page.getByRole('heading', { name: 'Eleven Metres' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'ELEVEN' })).toBeVisible();
 });
 
 test('Classic Timing: a DualShock 4 aims, charges, times and scores; the late press does nothing', async ({ page }) => {
@@ -33,6 +36,8 @@ test('Classic Timing: a DualShock 4 aims, charges, times and scores; the late pr
     await w.run(0.1);
     g.settings.shotTiming = 'classic';
     const glyph = g.devices.lastDevice;
+    await w.tap(13);
+    await w.tap(0); // Penalty Shootout
     for (let i = 0; i < 4; i++) await w.tap(13); // down to Practice
     await w.tap(0);
     await w.tap(0); // Kick off

@@ -92,6 +92,11 @@ export class Squad {
     });
   }
 
+  /** Bodies drawn in full detail. */
+  get near(): number {
+    return this.bodies.filter((b) => b?.figure.near).length;
+  }
+
   /** A match is on, even while something else is being shown. */
   get busy(): boolean {
     return this.match !== null;
@@ -108,10 +113,16 @@ export class Squad {
     const m = this.match!;
     const r = this.referee;
     const b = m.ball;
-    const tx = Math.max(-26, Math.min(26, b.x * 0.55 + (b.z > 52.5 ? -9 : 9)));
-    const tz = Math.max(12, Math.min(93, b.z * 0.86 + 7.3 + (b.z > 52.5 ? -5 : 5)));
+    let tx = Math.max(-26, Math.min(26, b.x * 0.55 + (b.z > 52.5 ? -9 : 9)));
+    let tz = Math.max(12, Math.min(93, b.z * 0.86 + 7.3 + (b.z > 52.5 ? -5 : 5)));
+    const near = Math.hypot(b.x - r.x, b.z - r.z);
+    if (near < 6) {
+      // Play has come to the referee: step out of its way.
+      tx = r.x + ((r.x - b.x) / (near || 1)) * 5;
+      tz = r.z + ((r.z - b.z) / (near || 1)) * 5;
+    }
     const d = Math.hypot(tx - r.x, tz - r.z);
-    if (m.live || d > 5) r.toward(tx, tz, d > 12 ? 7 : d > 5 ? 4.4 : 1.8, 1.5);
+    if (m.live || d > 5) r.toward(tx, tz, d > 12 ? 7 : d > 5 || near < 6 ? 4.4 : 1.8, 1.5);
     else r.wish = 0;
     r.face = { x: b.x, z: b.z };
     if (r.speed > 3) r.face = null;
