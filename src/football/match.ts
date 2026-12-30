@@ -9,7 +9,7 @@ import { Emitter } from '../utils/emitter';
 import { Rng } from '../utils/rng';
 import { TeamBrain } from './brain';
 import { MatchClock } from './clock';
-import { CLOCK, FOUL, LEVELS, MOVE, PITCH, STAMINA, type Level, type Mentality, type Tactic } from './config';
+import { BUFFER, CLOCK, FOUL, LEVELS, MOVE, PITCH, STAMINA, type Level, type Mentality, type Tactic } from './config';
 import { BallPath } from './flight';
 import { angleDiff, Footballer, type Order, type Side } from './footballer';
 import { FORMATIONS, type FormationName } from './formations';
@@ -17,6 +17,7 @@ import { Guard } from './guard';
 import { Human, type FootballInput, type PassHelp } from './human';
 import { Play } from './play';
 import { Setup } from './setup';
+import { Space } from './space';
 import { CLUBS, penaltyProfile, type Club, type SquadPlayer } from './squads';
 
 export type FootballState =
@@ -77,6 +78,8 @@ export interface FootballOptions {
   /** Most added time per half, real seconds. 0 for none. */
   addedTime: number;
   passHelp: PassHelp;
+  /** Seconds a press stays good while it cannot count yet. */
+  buffer: number;
   intro: boolean;
   replays: boolean;
   drill: Drill;
@@ -84,7 +87,7 @@ export interface FootballOptions {
   /** Aim help at a penalty, as in the shootout. */
   assist: number;
 }
-export const defaultFootball = (o: Partial<FootballOptions> = {}): FootballOptions => ({ players: [0, null], clubs: CLUBS, formations: ['4-3-3', '4-3-3'], level: 'professional', seed: 1, first: 0, halfSeconds: CLOCK.half, addedTime: 0, passHelp: 'assisted', intro: false, replays: false, drill: 'none', shotTiming: 'ring', assist: 0, ...o });
+export const defaultFootball = (o: Partial<FootballOptions> = {}): FootballOptions => ({ players: [0, null], clubs: CLUBS, formations: ['4-3-3', '4-3-3'], level: 'professional', seed: 1, first: 0, halfSeconds: CLOCK.half, addedTime: 0, passHelp: 'assisted', buffer: BUFFER.normal, intro: false, replays: false, drill: 'none', shotTiming: 'ring', assist: 0, ...o });
 
 export interface TeamCount {
   goals: number;
@@ -162,6 +165,9 @@ export class FootballMatch {
   readonly play: Play;
   readonly setup: Setup;
   readonly path = new BallPath();
+  readonly space = new Space(this);
+  /** Mentality as the side has taken it in so far, -2..2: a change of mind spreads through the team over a couple of seconds. */
+  readonly mood: [number, number] = [0, 0];
   restart: Restart | null = null;
   /** Who has the ball under control, if anyone. */
   carrier: Footballer | null = null;
@@ -290,6 +296,8 @@ export class FootballMatch {
     if (this.live || this.setPiece) this.humans.forEach((h, i) => h?.update(inputs[i as 0 | 1], dt));
     if (this.ticks % MOVE.every === 0) {
       const t0 = now();
+      if (this.ticks % 20 === 0 && this.live) this.space.update();
+      for (const t of [0, 1] as const) this.mood[t] += clamp(this.mentality[t] - 2 - this.mood[t], -dt * MOVE.every * 0.7, dt * MOVE.every * 0.7);
       this.brains[0].update(dt * MOVE.every);
       this.brains[1].update(dt * MOVE.every);
       this.aiMs += (now() - t0 - this.aiMs) * 0.03; // browsers round the clock, so average

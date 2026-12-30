@@ -23,6 +23,17 @@ const S = {
   pass: { from: 0.95, to: 1.6, stick: 't=>[0,-0.4]', hold: "t=>t>0.8&&t<1?['cross']:[]", side: 1.2, ball: [0, -0.7] },
   jockey: { from: 1, to: 2.2, stick: 't=>[1,0]', hold: "t=>['l2']", side: 0.2, ball: [6, -9], still: true },
   tackle: { from: 0.95, to: 1.7, stick: 't=>[0,-0.6]', hold: "t=>t>1&&t<1.1?['circle']:[]", side: 1.2, ball: [0.2, -7], foe: true },
+  // `air`: ball thrown in from [dx, y, dz] with velocity [x, y, z]; `act(m, q)` runs once at the time given by `actAt`.
+  heel: { from: 1.02, to: 1.55, stick: 't=>[0,-0.35]', act: "(m,q)=>{q.order={type:'pass',power:.3,dx:0,dz:1,target:null,spot:null,aim:null,human:true,life:1}}", actAt: 1, side: 1.4, ball: [0, -0.7] },
+  volley: { from: 0.25, to: 1.05, stick: 't=>[0,0]', air: [[4, 1.3, -6], [-5.6, 3.1, 7.6]], act: "(m,q)=>{q.order={type:'shot',power:.7,dx:0,dz:-1,target:null,spot:null,aim:{x:.3,y:.4},human:true,life:2}}", actAt: 0.05, side: 1.2, ball: [0, 0] },
+  scissor: { from: 0.4, to: 1.9, stick: 't=>[0,0]', air: [[2.2, 1.2, -1.2], [-3.4, 2.4, 0.9]], actAt: 0.4, act: "(m,q)=>{q.start('kick',1.7,.34,Math.PI,{style:'shot',way:'scissor',y:1.25,power:.8});q.order={type:'shot',power:.8,dx:0,dz:-1,target:null,spot:null,aim:{x:.3,y:.4},human:true,life:2}}", side: 1.4, ball: [0, 0] },
+  divingHeader: { from: 0.4, to: 1.9, stick: 't=>[0,-0.6]', air: [[3.5, 1.2, -5.2], [-4.4, 2.2, 0]], actAt: 0.5, act: "(m,q)=>{q.start('header',1.75,.34,Math.PI,{style:'diving',y:.9,power:.8});q.vz=-4.6}", side: 1.5, ball: [0, 0] },
+  header: { from: 0.55, to: 1.4, stick: 't=>[0,0]', air: [[0, 1.6, -8], [0, 6.4, 7.6]], act: "(m,q)=>{q.order={type:'shot',power:.7,dx:0,dz:-1,target:null,spot:null,aim:{x:.3,y:.4},human:true,life:2}}", actAt: 0.05, side: 1.4, ball: [0, 0] },
+  trip: { from: 1, to: 2.9, stick: 't=>[0,-0.8]', act: "(m,q)=>{q.start('fall',1.75,0,q.yaw,{style:'trip'})}", actAt: 1, side: 1.4, ball: [6, 8] },
+  roll: { from: 1.5, to: 3.1, stick: 't=>[0,-1]', act: "(m,q)=>{q.start('fall',1.45,0,q.yaw,{style:'roll'})}", actAt: 1.5, side: 1.4, ball: [6, 8] },
+  back: { from: 1, to: 3.2, stick: 't=>[0,-0.4]', act: "(m,q)=>{q.start('fall',2.1,0,q.yaw,{style:'back'})}", actAt: 1, side: 1.4, ball: [6, 8] },
+  chest: { from: 0.35, to: 1.35, stick: 't=>[0,0]', air: [[0, 1.4, -9], [0, 4.6, 9.4]], side: 1.2, ball: [0, 0] },
+  receive: { from: 0.5, to: 1.4, stick: 't=>[0,0]', air: [[-1, 0.11, -9], [1.2, 0, 11]], side: 1.2, ball: [0, 0] },
   slide: { from: 0.95, to: 2.5, stick: 't=>[0,-0.9]', hold: "t=>t>1&&t<1.1?['square']:[]", side: 1.2, ball: [0.2, -9.5], foe: true },
 };
 const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
@@ -35,6 +46,8 @@ await p.evaluate(() => {
   const st = g.stage;
   st.pipeline.renderer.setAnimationLoop(null);
   st.pipeline.dynamic = false;
+  // The cells are upright pictures; the game would wait for the phone to be turned.
+  if (g.landscape) (g.landscape.want(false), Object.defineProperty(g.landscape, 'blocked', { get: () => false }));
   document.querySelectorAll('body > *:not(canvas)').forEach((e) => e.querySelector?.('canvas') || (e.style.display = 'none'));
   for (const id of ['hud', 'touch', 'ui']) document.getElementById(id)?.style.setProperty('display', 'none');
   let now = performance.now();
@@ -61,6 +74,11 @@ await p.evaluate(() => {
     const none = { mx: 0, mz: 0, rx: 0, rz: 0, held: new Set(), edges: [] };
     if (slot || !script) return none;
     const t = k.match.time - t0;
+    if (film.act && t >= film.act.at) {
+      const { go } = film.act;
+      film.act = null;
+      go(k.match, k.match.humans[0].player);
+    }
     const [mx, mz] = script.stick(t);
     const next = new Set(script.hold ? script.hold(t) : []);
     const edges = [];
@@ -81,6 +99,12 @@ await p.evaluate(() => {
     const V = m.world.ballPos.clone();
     m.world.resetBall(V.set(4 + s.ball[0], 0.11, 60 + s.ball[1]).clone());
     m.world.launch(V.set(0, 0, 0).clone(), V.clone());
+    if (s.air) {
+      m.world.resetBall(V.set(q.x + s.air[0][0], s.air[0][1], q.z + s.air[0][2]).clone());
+      m.world.launch(V.set(...s.air[1]).clone(), V.set(0, 0, 0).clone());
+    }
+    film.act = s.act ? { at: s.actAt, go: eval(s.act) } : null;
+    m.carrier = null;
     st.squad.cut();
     script = { stick: eval(s.stick), hold: s.hold ? eval(s.hold) : null };
     t0 = m.time;

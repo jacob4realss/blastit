@@ -21,6 +21,8 @@ export interface Act {
   style: string;
   /** Height of the ball where it is met. */
   y: number;
+  /** How a kick is made: along the ground, with the heel, out of the air, or falling sideways. */
+  way: 'ground' | 'heel' | 'volley' | 'scissor';
 }
 
 export type KickType = 'pass' | 'driven' | 'through' | 'loftedThrough' | 'lob' | 'highCross' | 'cross' | 'drivenCross' | 'lowCross' | 'shot' | 'finesse' | 'chip' | 'powerShot' | 'clear' | 'throw';
@@ -125,17 +127,30 @@ export class Footballer {
   get top(): number {
     return lerp(MOVE.sprint[0], MOVE.sprint[1], this.info.attributes.sprintSpeed / 99) * (1 - STAMINA.penalty * (1 - this.stamina) ** 1.5);
   }
+  /** Lighter than most, -1..1, and taller than most, -1..1: quick feet against long levers. */
+  get light(): number {
+    return clamp((75 - this.info.weight) / 13, -1, 1);
+  }
+  get tall(): number {
+    return clamp((this.info.height - 1.82) / 0.12, -1, 1);
+  }
+  /** How hard this player is to move off the ball: strength, balance and the weight behind them. */
+  get hold(): number {
+    return this.skill('strength') + this.skill('balance') * 0.6 + (this.info.weight - 75) * 0.006;
+  }
   /** Free to start something new. */
   get free(): boolean {
     return !this.act || this.act.kind === 'control' || (this.act.kind === 'kick' && this.act.done && this.act.t > this.act.at + 0.16);
   }
   get down(): boolean {
-    const k = this.act?.kind;
+    const a = this.act;
+    const k = a?.kind;
+    if (a && (a.style === 'diving' || a.way === 'scissor')) return a.t > a.at + 0.05;
     return k === 'fall' || k === 'slide' || k === 'dive' || k === 'rise' || k === 'stumble';
   }
 
   start(kind: ActKind, dur: number, at: number, yaw: number, more: Partial<Act> = {}): Act {
-    return (this.act = { kind, t: 0, dur, at, yaw, foot: this.info.foot, done: false, power: 0.5, style: '', y: 0.11, ...more });
+    return (this.act = { kind, t: 0, dur, at, yaw, foot: this.info.foot, done: false, power: 0.5, style: '', y: 0.11, way: 'ground', ...more });
   }
 
   toward(x: number, z: number, speed: number, stop = 0.35): void {
@@ -205,6 +220,14 @@ export class Footballer {
         this.vz *= k;
         wish = -1;
       } else if (act.kind === 'dive' || act.kind === 'rise') wish = -1;
+      else if (act.style === 'diving' || act.way === 'scissor') {
+        // In the air, then sliding on the grass.
+        const v = this.speed;
+        const k = v > 0 ? Math.max(0, 1 - (dt * (act.t < act.at + 0.15 ? 0.4 : 9)) / v) : 0;
+        this.vx *= k;
+        this.vz *= k;
+        wish = -1;
+      }
       else if (act.kind === 'stumble') {
         wish *= 0.35;
         grip = 0.45;
@@ -215,9 +238,9 @@ export class Footballer {
     }
     if (wish >= 0) {
       const v = this.speed;
-      const acc = lerp(MOVE.accel[0], MOVE.accel[1], a.acceleration / 99) * (1 - 0.8 * Math.pow(Math.min(1, v / this.top), 1.6)) * grip;
-      const brake = lerp(MOVE.brake[0], MOVE.brake[1], (a.balance + a.strength) / 198) * grip;
-      const turn = lerp(MOVE.turn[0], MOVE.turn[1], a.agility / 99) * grip;
+      const acc = lerp(MOVE.accel[0], MOVE.accel[1], a.acceleration / 99) * (1 - 0.8 * Math.pow(Math.min(1, v / this.top), 1.6)) * grip * (1 + 0.05 * this.light);
+      const brake = lerp(MOVE.brake[0], MOVE.brake[1], (a.balance + a.strength) / 198) * grip * (1 + 0.05 * this.light);
+      const turn = lerp(MOVE.turn[0], MOVE.turn[1], a.agility / 99) * grip * (1 + 0.06 * this.light - 0.05 * this.tall);
       const dx = this.wx * wish - this.vx;
       const dz = this.wz * wish - this.vz;
       if (v > 0.4) {
@@ -245,7 +268,7 @@ export class Footballer {
     this.pace(dt, v);
 
     let want = this.yaw;
-    if (act && this.act && ['slide', 'fall', 'dive', 'rise'].includes(act.kind)) want = this.yaw;
+    if (act && this.act && (['slide', 'fall', 'dive', 'rise'].includes(act.kind) || (act.done && act.way === 'scissor'))) want = this.yaw;
     else if (act && this.act && act.kind !== 'control' && act.kind !== 'stumble' && act.kind !== 'skill') want = act.yaw;
     else if (this.face) want = Math.atan2(this.face.x - this.x, this.face.z - this.z);
     else if (v > 0.7) want = Math.atan2(this.vx, this.vz);

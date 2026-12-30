@@ -57,23 +57,47 @@ export const TOUCH = {
   reach: 0.78,
   /** Share of that reach left to an opponent for a pass going by at 13 m/s. */
   cutOut: 0.38,
-  /** Seconds between touches: standing, running, sprinting. */
-  gap: [0.26, 0.4, 0.6],
+  /** Furthest the ball runs ahead of the body between touches at a pace, metres: walking, jogging, running, sprinting. */
+  range: [[1.5, 0.52], [3.5, 0.8], [5.5, 1.2], [6.6, 1.45], [7.4, 1.95], [9, 2.5]],
+  /** Part of the half-stride in which the forward-swinging boot can meet the ball, and the pace from which steps matter, m/s. */
+  swing: [0.36, 0.97],
+  steps: 1.9,
+  /** Seconds the body's own movement is worked out ahead for a touch. */
+  foresee: 0.3,
+  /** Roll given by a push with the instep, as a share of true rolling: it skids first and slows sooner. */
+  roll: 0.05,
   /** Fastest ball, relative to the body, that can be brought down at control 0 and 1, m/s. */
   hardest: [13, 24],
   kickAgain: 0.3,
   body: 0.3,
+  /** How much harder a ball is to kill with each part. */
+  hard: { inside: 1, outside: 1.2, sole: 0.85, thigh: 1.35, chest: 1.2 },
+} as const;
+
+export const CONTACT = {
+  /** Push, as a closing speed between equal weights in m/s, that puts a player of average balance on the ground. */
+  fall: 6,
+  /** Seconds on the ground and getting up. */
+  down: { trip: 1.75, roll: 1.45, back: 2.1 },
 } as const;
 
 export const KICK = {
-  windup: { pass: 0.17, lob: 0.26, shot: 0.28, header: 0.3, throw: 0.36 },
+  windup: { pass: 0.17, lob: 0.26, shot: 0.28, header: 0.3, throw: 0.36, heel: 0.13, dive: 0.34, scissor: 0.34 },
   recover: 0.3,
+  /** Turn from which a short pass is played with the heel, and extra backlift per radian for one square or backwards. */
+  heel: 2.25,
+  open: 0.06,
+  /** Ball height from which the kick is a volley, m. */
+  volley: 0.4,
   charge: { pass: 0.65, shot: 0.95, lob: 0.95 },
   /** Hardest open-play shot at shot power 1 and 99, m/s. */
   shot: [25, 34],
   /** One-sigma shot error at 11 m, metres, for finishing 1 and 99. */
   spread: [0.95, 0.3],
 } as const;
+
+/** Seconds a button pressed too early is remembered. */
+export const BUFFER = { min: 0.08, normal: 0.12, max: 0.15 } as const;
 
 export const FOUL = { callback: 1.6, wall: 9.15, yellow: 0.62, red: 0.93 } as const;
 

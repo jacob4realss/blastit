@@ -694,6 +694,81 @@ export class OutfieldMotion {
 
   // --- Actions ---------------------------------------------------------------------------------------
 
+  /** Over the ball and back against it with the heel; the body goes on the way it was going. */
+  private heel(p: Footballer, w: MotionWorld): void {
+    const { pose, rig } = this;
+    const a = p.act!;
+    const s = 1 / this.scale;
+    const tau = a.t - a.at;
+    if (!a.done) this.hit.set(w.ball.x - w.ballVel.x * Math.min(0, tau), w.ball.y, w.ball.z - w.ballVel.z * Math.min(0, tau));
+    const c = _b.copy(this.hit).multiplyScalar(s);
+    const fx = Math.sin(p.yaw);
+    const fz = Math.cos(p.yaw);
+    const f = pose.foot[a.foot];
+    // In front of it, then back until the heel is on it, then a short way through.
+    const along = tau < 0 ? lerp(0.34, 0.17, ramp(-0.07, 0, tau)) : lerp(0.17, -0.02, ramp(0, 0.09, tau));
+    const e = ramp(0, a.at * 0.6, a.t) * (1 - ramp(0.1, 0.24, tau));
+    f.pos.lerp(_w.set(c.x + fx * along, rig.ankleHeight + (tau < 0 ? 0.09 * (1 - ramp(-0.06, 0, tau)) + 0.03 : 0.05 + 0.1 * ramp(0, 0.12, tau)), c.z + fz * along), e);
+    f.q.slerp(_q.setFromEuler(_e.set(tau < 0 ? -0.15 : 0.45 * ramp(0, 0.1, tau), p.yaw, 0, 'YXZ')), e);
+    f.pin = 0;
+    pose.spine.x += 0.1 * e;
+    pose.spine.y += lat(a.foot) * -0.22 * e;
+    pose.arm[other(a.foot)].pos.lerp(_w.set(0.72, -0.4, 0.3), e);
+    pose.arm[a.foot].pos.lerp(_w.set(0.66, -0.5, -0.35), e);
+    pose.look.lerp(_w.copy(c).setY(0.3), 0.6 * e);
+  }
+
+  /** A ball at chest height hooked in while falling away from it: up, over, down on the back, and up again. */
+  private scissor(p: Footballer, w: MotionWorld): void {
+    const { pose } = this;
+    const a = p.act!;
+    const s = 1 / this.scale;
+    const tau = a.t - a.at;
+    const H = a.yaw;
+    const sh = Math.sin(H);
+    const ch = Math.cos(H);
+    if (!a.done) this.hit.set(w.ball.x - w.ballVel.x * Math.min(0, tau), w.ball.y, w.ball.z - w.ballVel.z * Math.min(0, tau));
+    const c = _b.copy(this.hit).multiplyScalar(s);
+    const land = 0.3;
+    const end = 1 - ramp(a.dur - 0.22, a.dur, a.t);
+    if (tau > land) {
+      const t = this.frame('riseBack', lerp(1.05, 3.3, clamp((tau - land) / (a.dur - a.at - land), 0, 1)), a.foot === 'L');
+      this.lay(t, this.x, this.z, H, end, end, end);
+      pose.lookW *= 1 - end * 0.8;
+      return;
+    }
+    const q = ramp(0.03, a.at * 0.85, a.t);
+    const drop = ramp(0.04, land, tau);
+    const hips = lerp(clamp(c.y - 0.2, 0.7, 1.2), 0.17, drop);
+    pose.pelvis.y = lerp(pose.pelvis.y, hips, q);
+    pose.pelvisQ.slerp(_q.setFromEuler(_e.set(lerp(-1.0, -1.45, drop), H, lat(a.foot) * 0.35 * (1 - drop), 'YXZ')), q);
+    pose.spine.set(lerp(pose.spine.x, lerp(0.5, 0.25, drop), q), 0, 0);
+    pose.head.set(0.45 * q, 0, 0);
+    pose.look.lerp(_w.copy(c), q);
+    const kicker = pose.foot[a.foot];
+    const rest = pose.foot[other(a.foot)];
+    const strike = ramp(-0.13, 0, tau);
+    const through = ramp(0, 0.2, tau);
+    // The free leg goes up first and scissors down as the other comes through.
+    const lx = ch * lat(a.foot);
+    const lz = -sh * lat(a.foot);
+    _w.set(lerp(this.x + sh * 0.35 + lx * 0.12, c.x - sh * 0.2, strike), lerp(0.55, c.y - 0.03, strike), lerp(this.z + ch * 0.35 + lz * 0.12, c.z - ch * 0.2, strike));
+    _w.x += lerp(0, this.x + sh * 0.72 - _w.x, through);
+    _w.y = lerp(_w.y, 0.42, through);
+    _w.z += lerp(0, this.z + ch * 0.72 - _w.z, through);
+    kicker.pos.lerp(_w, q);
+    kicker.q.slerp(_q.setFromEuler(_e.set(lerp(0.2, -0.5, through), H, 0, 'YXZ')), q);
+    kicker.pin = 0;
+    const lift = bump(-0.3, 0.06, tau);
+    rest.pos.lerp(_w.set(this.x + sh * lerp(0.42, 0.62, drop) - lx * 0.14, lerp(0.42 + 0.45 * lift, 0.1, drop), this.z + ch * lerp(0.42, 0.62, drop) - lz * 0.14), q);
+    rest.q.slerp(_q.setFromEuler(_e.set(0.35, H, 0, 'YXZ')), q);
+    rest.pin = 0;
+    for (const k of SIDES) {
+      pose.arm[k].pos.lerp(_w.set(0.8, lerp(-0.1, -0.55, drop), lerp(0.1, -0.35, drop)), q);
+      pose.arm[k].curl = lerp(pose.arm[k].curl, 0.15, q);
+    }
+  }
+
   /** Striking the ball: a recorded kick, warped so that the boot is on the real ball at the moment of contact. */
   private kick(p: Footballer, w: MotionWorld): void {
     const { pose, rig, leg } = this;
@@ -775,6 +850,15 @@ export class OutfieldMotion {
     f.toeBend = lerp(f.toeBend, 0, e);
     f.pin = 0;
     pose.look.lerp(_w.copy(c).setY(Math.max(c.y, 0.2)), 0.85 * (1 - ramp(0.05, 0.3, tau)));
+    if (a.way === 'volley') {
+      // Room for a leg this high: the trunk leans away from it, arms out.
+      const high = clamp((c.y - 0.25) / 0.7, 0, 1) * e;
+      pose.pelvisQ.multiply(_q.setFromEuler(_e.set(-0.12 * high, 0, lat(a.foot) * 0.42 * high)));
+      pose.spine.z += lat(a.foot) * 0.2 * high;
+      f.toeBend = lerp(f.toeBend, 0, high);
+      pose.arm[o].pos.lerp(_w.set(0.86, 0.02, 0.2), high);
+      pose.arm[a.foot].pos.lerp(_w.set(0.8, -0.35, -0.3), high * 0.8);
+    }
   }
 
   /** Off the ground for the ball, the trunk drawn back and thrown at it. */
@@ -879,7 +963,7 @@ export class OutfieldMotion {
     const lz = -Math.sin(a.yaw);
     switch (a.kind) {
       case 'kick':
-        return this.kick(p, w);
+        return a.way === 'heel' ? this.heel(p, w) : a.way === 'scissor' ? this.scissor(p, w) : this.kick(p, w);
       case 'header':
         return this.header(p);
       case 'fall':
@@ -904,14 +988,16 @@ export class OutfieldMotion {
         const k: Side = (c.x - this.x) * lx + (c.z - this.z) * lz > 0 ? 'L' : 'R';
         const f = pose.foot[k];
         const o = pose.foot[other(k)];
-        const reach = Math.min(0.88, Math.hypot(c.x - this.x, c.z - this.z));
-        placeFoot(rig, f, k, lerp(f.pos.x, this.x + dx * reach, q), 0.05 * q, lerp(f.pos.z, this.z + dz * reach, q), a.yaw + lat(k) * 0.8 * q, -0.18 * q);
+        // A toe stretched out for it, or the whole boot and the weight behind it.
+        const poke = a.style === 'poke' ? 1 : 0;
+        const reach = Math.min(0.88 + 0.14 * poke, Math.hypot(c.x - this.x, c.z - this.z));
+        placeFoot(rig, f, k, lerp(f.pos.x, this.x + dx * reach, q), 0.05 * q, lerp(f.pos.z, this.z + dz * reach, q), a.yaw + lat(k) * lerp(0.8, 0.12, poke) * q, lerp(-0.18, 0.22, poke) * q);
         f.pin = 0;
         o.kneeOut = 0.25 * q;
         // Down on the standing leg, weight behind the block, arms out for balance.
-        pose.pelvis.y -= 0.24 * q;
-        pose.pelvis.x += dx * 0.2 * q;
-        pose.pelvis.z += dz * 0.2 * q;
+        pose.pelvis.y -= lerp(0.24, 0.2, poke) * q;
+        pose.pelvis.x += dx * lerp(0.2, 0.3, poke) * q;
+        pose.pelvis.z += dz * lerp(0.2, 0.3, poke) * q;
         pose.pelvisQ.premultiply(_q.setFromAxisAngle(_w.set(0, 1, 0), lat(k) * 0.28 * q));
         pose.spine.x += 0.32 * q;
         pose.spine.z += lat(k) * 0.12 * q;

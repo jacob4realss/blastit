@@ -23,6 +23,8 @@ export const idleFootball = (): FootballInput => ({ mx: 0, mz: 0, rx: 0, rz: 0, 
 export type PassHelp = 'assisted' | 'semi' | 'manual';
 
 type Charge = { button: 'cross' | 'circle' | 'square' | 'triangle'; t: number; l1: boolean; r1: boolean };
+/** A press or a stick shape that came a moment too early to mean anything yet. */
+type Waiting = { at: number; charge?: Charge; up?: boolean; shape?: FootballInput['shape']; skill?: { name: SkillName; side: number }; tackle?: boolean; slide?: boolean };
 
 /** One person's control of one side: who they control and what their buttons mean right now. */
 export class Human {
@@ -37,6 +39,7 @@ export class Human {
   next: Footballer | null = null;
   private lastOpp = false;
   private tacticT = 0;
+  private waiting: Waiting | null = null;
 
   constructor(
     private readonly m: FootballMatch,
@@ -56,6 +59,7 @@ export class Human {
 
   reset(): void {
     this.charge = null;
+    this.waiting = null;
     this.gesture = [];
     this.m.guards[this.team].rush = false;
     this.m.brains[this.team].second = false;
@@ -128,6 +132,7 @@ export class Human {
       this.gestureT = 0.35;
     } else if (Math.hypot(i.rx, i.rz) < 0.4) this.gestureT = 0;
     else this.gestureT -= dt;
+    this.early(i, attack, mx, mz, stick);
     this.buttons(i, attack, mx, mz, stick);
     if (this.charge) {
       this.charge.t += dt;
@@ -138,6 +143,29 @@ export class Human {
     m.brains[this.team].second = defend && held.has('r1');
     // Contain: stay between the ball and the goal without having to steer.
     if (defend && held.has('cross') && m.carrier && m.carrier.team !== this.team) this.contain(p, stick);
+  }
+
+  /** What was pressed just before it could count is done now, as if it had been pressed in time. */
+  private early(i: FootballInput, attack: boolean, mx: number, mz: number, stick: number): void {
+    const { m } = this;
+    const w = this.waiting;
+    if (!w) return;
+    if (m.time - w.at > m.options.buffer) {
+      this.waiting = null;
+      return;
+    }
+    const p = this.player;
+    if (w.charge && attack && !this.charge) {
+      this.waiting = null;
+      w.charge.t += m.time - w.at;
+      if (w.up) this.release(w.charge, { ...i, shape: w.shape ?? i.shape ?? null }, mx, mz, stick);
+      else if (i.held.has(w.charge.button)) this.charge = w.charge;
+    } else if (w.skill && m.carrier === p && p.free) {
+      if (m.play.skill(p, w.skill.name, w.skill.side)) this.waiting = null;
+    } else if (w.tackle && !attack && p.free) {
+      this.waiting = null;
+      m.play.tackle(p, !!w.slide);
+    }
   }
 
   /** Buttons mean passing and shooting while our side has the ball, or is first to a loose one. */
@@ -243,6 +271,7 @@ export class Human {
       if (button === 'cross' || button === 'circle' || button === 'square' || button === 'triangle') {
         if (!down) {
           if (this.charge?.button === button) this.release(this.charge, i, mx, mz, stick);
+          else if (this.waiting?.charge?.button === button) (this.waiting.up = true), (this.waiting.shape = i.shape ?? null);
           continue;
         }
         if (m.setPiece && !taking) continue;
@@ -269,8 +298,12 @@ export class Human {
             this.lastSquare = m.time;
           }
           this.charge = { button, t: 0, l1: i.held.has('l1'), r1: i.held.has('r1') };
-        } else if (button === 'circle') m.play.tackle(p, false);
-        else if (button === 'square') m.play.tackle(p, true);
+        } else if (button === 'circle' || button === 'square') {
+          if (p.free) m.play.tackle(p, button === 'square');
+          else this.waiting = { at: m.time, tackle: true, slide: button === 'square' };
+        }
+        // Pressed in the moment the ball is being won: kept until it is.
+        else this.waiting = { at: m.time, charge: { button, t: 0, l1: i.held.has('l1'), r1: i.held.has('r1') } };
         continue;
       }
       if (!down) continue;
@@ -413,7 +446,6 @@ export class Human {
     } else return;
     const s = this.gesture.join('');
     this.gesture = [];
-    if (m.carrier !== p) return;
     const side = s.includes('L') && !(s.includes('R') && s.indexOf('R') < s.indexOf('L')) ? 1 : -1;
     const r1 = i.held.has('r1');
     let name: SkillName;
@@ -427,7 +459,8 @@ export class Human {
     else if (s === 'BL' || s === 'BR') name = 'bodyFeint';
     else if (s.startsWith('B') && s.endsWith('F')) name = 'heelFlick';
     else name = 'bodyFeint';
-    m.play.skill(p, name, side);
+    // Not quite there yet, or still busy with the last touch: it comes with the next one.
+    if (!m.play.skill(p, name, side)) this.waiting = { at: m.time, skill: { name, side } };
   }
 
   private tactics(b: Button): void {

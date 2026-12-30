@@ -1,9 +1,10 @@
 import { initPhysics, PhysicsWorld } from '../../src/physics/world';
 import { defaultFootball, FootballMatch } from '../../src/football/match';
+import type { Level } from '../../src/football/config';
 import { type FootballInput, BUTTONS, type Button } from '../../src/football/human';
 import { Rng } from '../../src/utils/rng';
 import { RIGS } from '../../tests/unit/support';
-/** A match with scripted people: `idle` never touches the pad, `mash` presses anything, `play` heads for goal, passes and shoots. */
+/** A match with scripted people: `idle` never touches the pad, `mash` presses anything, `play` heads for goal, passes and shoots, `good` looks for room and plays it forward the way a decent player would. */
 export async function main(argv: string[]) {
   await initPhysics();
   const how = argv[0] ?? 'play';
@@ -11,7 +12,7 @@ export async function main(argv: string[]) {
   const two = argv.includes('two');
   const w = new PhysicsWorld();
   for (let k = 0; k < n; k++) {
-    const m = new FootballMatch(defaultFootball({ players: two ? [0, 1] : [(k % 2) as 0 | 1, null], level: 'semiPro', seed: 70 + k, intro: false, replays: false }), w, RIGS);
+    const m = new FootballMatch(defaultFootball({ players: two ? [0, 1] : [(k % 2) as 0 | 1, null], level: (argv.find((a) => ['beginner', 'amateur', 'semiPro', 'professional', 'worldClass', 'elite'].includes(a)) ?? 'semiPro') as Level, seed: 70 + k, intro: false, replays: false }), w, RIGS);
     const rng = new Rng(k + 5);
     const held = [new Set<Button>(), new Set<Button>()];
     const seen: Record<string, number> = {};
@@ -26,6 +27,65 @@ export async function main(argv: string[]) {
     m.begin();
     let ticks = 0;
     const stick = [{ x: 0, z: 0 }, { x: 0, z: 0 }];
+    const plan = [{ until: 0, b: null as Button | null, x: 0, z: 0 }, { until: 0, b: null as Button | null, x: 0, z: 0 }];
+    /** Sees what is on the screen, 0.2 s late, holds a button for as long as it means to. */
+    const good = (i: 0 | 1, h: NonNullable<(typeof m.humans)[0]>, set: (b: Button, v: boolean) => void, edges: { button: Button; down: boolean }[]): FootballInput => {
+      const p = h.player;
+      const o = plan[i]!;
+      const gz = m.goalZ(h.team);
+      const d = Math.hypot(p.x, gz - p.z);
+      const foes = m.active((1 - h.team) as 0 | 1);
+      const out = (x: number, z: number): FootballInput => {
+        const l = Math.hypot(x, z) || 1;
+        return { mx: x / l, mz: z / l, rx: 0, rz: 0, held: held[i]!, edges };
+      };
+      if (o.b) {
+        if (m.time < o.until) return out(o.x, o.z);
+        set(o.b, false);
+        o.b = null;
+        o.until = m.time + 0.35;
+        return out(o.x, o.z);
+      }
+      const press = (b: Button, t: number, x: number, z: number) => (set(b, true), (o.b = b), (o.until = m.time + t), (o.x = x), (o.z = z), out(x, z));
+      if (m.setPiece) return m.restart?.taker === p && m.stateTime > 1.2 ? press(m.restart.kind === 'corner' ? 'square' : m.restart.kind === 'direct' && d < 28 ? 'circle' : 'cross', 0.25, -p.x * 0.1, gz - p.z) : out(0, 0);
+      if (!h.attacking()) {
+        const b = m.ball;
+        const own = m.zAt(h.team, 0);
+        const far = Math.hypot(b.x - p.x, b.z - p.z);
+        set('r2', far > 5);
+        set('l2', far < 4 && m.ahead(h.team, p.z) < m.ahead(h.team, b.z));
+        if (m.carrier && far < 1.25 && ticks % 40 < 3) return press('circle', 0.05, b.x - p.x, b.z - p.z);
+        if (far > 16 && ticks % 100 < 2) return press('l1', 0.05, b.x - p.x, b.z - p.z);
+        return out(b.x + m.world.ballVel.x * 0.4 - p.x, b.z + m.world.ballVel.z * 0.4 + Math.sign(own - b.z) * 1.3 - p.z);
+      }
+      set('l2', false);
+      if (m.carrier !== p) return out(-p.x * 0.05, gz - p.z);
+      if (d < 21 && Math.abs(p.x) < 14 && m.time > o.until) return press('circle', 0.3 + d * 0.012, (Math.sign(p.x || 1) * -3.2 - p.x) * 1, gz - p.z);
+      // Widest gap ahead.
+      let bx = 0, bz = gz - p.z, best = -9;
+      for (let k = -3; k <= 3; k++) {
+        const a = Math.atan2(-p.x * (d < 45 ? 1 : 0.2), gz - p.z) + k * 0.42;
+        const x = Math.sin(a), z = Math.cos(a);
+        let room = 9;
+        for (const f of foes) { const fx = f.x - p.x, fz = f.z - p.z, al = fx * x + fz * z; if (al > -0.5) room = Math.min(room, Math.hypot(al, (fx * z - fz * x) * 1.7)); }
+        const s = room - Math.abs(k) * 0.7 - Math.max(0, Math.abs(p.x + x * 5) - 32) * 3;
+        if (s > best) (best = s), (bx = x), (bz = z);
+      }
+      set('r2', best > 3.5 && p.stamina > 0.3);
+      if (m.time > o.until && (best < 3.4 || rng.chance(0.004))) {
+        // Somebody clearly free, forward first.
+        let mate: typeof p | null = null, s = 0.5, kind: Button = 'cross';
+        for (const q of m.active(h.team)) {
+          if (q === p || q.keeper) continue;
+          const x = q.x - p.x, z = q.z - p.z, l = Math.hypot(x, z);
+          if (l < 5 || l > 30) continue;
+          const v = 1 - m.play.risk(p, x / l, z / l, l) + (m.ahead(h.team, q.z) - m.ahead(h.team, p.z)) * 0.02;
+          if (v > s) (s = v), (mate = q), (kind = m.ahead(h.team, q.z) > m.play.offsideLine(h.team) - 6 && l < 24 ? 'triangle' : 'cross');
+        }
+        if (mate) { const l = Math.hypot(mate.x - p.x, mate.z - p.z); return press(kind, Math.min(0.6, 0.06 + l * 0.018), mate.x - p.x, mate.z - p.z); }
+      }
+      return out(bx, bz);
+    };
     const person = (i: 0 | 1): FootballInput => {
       const h = m.humans[i];
       const edges: { button: Button; down: boolean }[] = [];
@@ -40,6 +100,7 @@ export async function main(argv: string[]) {
         if (rng.chance(0.06)) { const b = BUTTONS[Math.floor(rng.next() * BUTTONS.length)]!; set(b, !held[i]!.has(b)); }
         return { mx: stick[i]!.x, mz: stick[i]!.z, rx: ticks % 200 < 20 ? 1 : 0, rz: 0, held: held[i]!, edges };
       }
+      if (how === 'good') return good(i, h, set, edges);
       const p = h.player;
       const gz = m.goalZ(h.team);
       let mate: typeof p | null = null;

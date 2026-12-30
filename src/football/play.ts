@@ -2,7 +2,7 @@ import { Vector3 } from 'three';
 import { BALL, GOAL } from '../core/config';
 import { flyToPlane } from '../physics/trajectory';
 import { clamp, lerp } from '../utils/math';
-import { KICK, MOVE, PITCH, STAMINA, TOUCH } from './config';
+import { CONTACT, KICK, MOVE, PITCH, STAMINA, TOUCH } from './config';
 import { groundPass, solveLob, solveShot } from './flight';
 import { angleDiff, Footballer, type KickType, type Order, type Side, type SkillName } from './footballer';
 import type { FootballMatch } from './match';
@@ -29,6 +29,9 @@ export interface ShotRecord {
   framed: boolean;
   settled?: 'goal' | 'saved' | 'blocked' | 'off';
 }
+
+/** What a first touch is taken with. */
+type Part = 'inside' | 'outside' | 'sole' | 'thigh' | 'chest';
 
 /** Everything that happens between players and the ball. */
 export class Play {
@@ -75,7 +78,10 @@ export class Play {
     const b = this.m.ball;
     if (p.holding || this.m.restart?.taker === p) return true;
     const d = Math.hypot(b.x - p.x, b.z - p.z);
-    return p.act!.kind === 'header' ? d < 0.85 && b.y > 1.25 && b.y < p.info.height + 0.35 + 0.45 * p.skill('jumping') : d < 1.3 && b.y < 1.35;
+    const a = p.act!;
+    if (a.style === 'diving') return d < 1.15 && b.y > 0.25 && b.y < 1.5;
+    if (a.way === 'scissor') return d < 1.1 && b.y > 0.7 && b.y < 1.75;
+    return a.kind === 'header' ? d < 0.85 && b.y > 1.25 && b.y < p.info.height + 0.35 + 0.45 * p.skill('jumping') : d < 1.3 && b.y < 1.35;
   }
 
   /** Begin the swing so that the foot arrives when the ball does. */
@@ -95,13 +101,25 @@ export class Play {
       if (o.type !== 'throw') p.plant(p.info.foot, w);
       return;
     }
+    const twist = Math.abs(angleDiff(dir, p.yaw));
+    // Behind the body and not far: the heel is quicker than turning round.
+    if (twist > KICK.heel && (o.type === 'pass' || o.type === 'through') && o.power < 0.6 && p.speed < 5) {
+      const q = near(KICK.windup.heel);
+      if (q.d < 0.85 && q.y < 0.3) {
+        const foot = this.nearFoot(p, 0.12);
+        p.start('kick', KICK.windup.heel + 0.26, KICK.windup.heel, p.yaw, { power: o.power, style: o.type, way: 'heel', y: q.y, foot });
+        p.plant(foot, KICK.windup.heel);
+        return;
+      }
+    }
     const at = near(w);
     if (at.d < 1.12 && at.y < 1.15) {
-      const side = (m.ball.x - p.x) * Math.cos(p.yaw) - (m.ball.z - p.z) * Math.sin(p.yaw);
-      // +side is the body's left. Use the better foot unless the ball is clearly on the other one.
-      const foot = side > 0.22 ? 'L' : side < -0.22 ? 'R' : p.info.foot;
-      p.start('kick', w + KICK.recover, w, dir, { power: o.power, style: o.type, y: at.y, foot });
-      p.plant(foot, w);
+      const foot = this.nearFoot(p, 0.22);
+      const way = at.y > KICK.volley ? 'volley' : 'ground';
+      // Opening the body to play square or back takes a moment longer.
+      const late = way === 'ground' ? clamp(twist - 1.3, 0, 1.8) * KICK.open : 0;
+      p.start('kick', w + late + KICK.recover, w + late, dir, { power: o.power, style: o.type, way, y: at.y, foot });
+      p.plant(foot, w + late);
       return;
     }
     const h = near(KICK.windup.header);
@@ -109,7 +127,45 @@ export class Play {
       p.start('header', 0.75, KICK.windup.header, dir, { power: o.power, style: o.type, y: h.y });
       return;
     }
+    if (isShot(o.type) || o.type === 'clear') this.stretch(p, o, dir);
     if (o.life <= 0) p.order = null;
+  }
+
+  /** The foot the ball is on. Close to the middle it is the better one. */
+  private nearFoot(p: Footballer, margin: number): 'L' | 'R' {
+    const b = this.m.ball;
+    const side = (b.x - p.x) * Math.cos(p.yaw) - (b.z - p.z) * Math.sin(p.yaw);
+    return side > margin ? 'L' : side < -margin ? 'R' : p.info.foot;
+  }
+
+  /** A ball that boot and forehead will both miss: throw the whole body at it, or hook it out of the air. */
+  private stretch(p: Footballer, o: Order, dir: number): void {
+    const { m } = this;
+    const t = KICK.windup.dive;
+    const q = m.path.at(t);
+    const dx = q.x - p.x;
+    const dz = q.z - p.z;
+    const d = Math.hypot(dx, dz);
+    const nerve = p.skill('heading') * 0.5 + p.skill('jumping') * 0.5;
+    // Does it come within an ordinary kick or header by itself? Then wait for it.
+    for (let k = 1; k <= 12; k++) {
+      const e = m.path.at(k * 0.05);
+      const f = Math.hypot(e.x - p.x - p.vx * k * 0.05, e.z - p.z - p.vz * k * 0.05);
+      if ((f < 1.05 && e.y < 1.1) || (f < 0.7 && e.y > 1.35 && e.y < p.info.height + 0.3)) return;
+    }
+    const inFront = d > 0.1 && Math.cos(angleDiff(Math.atan2(dx, dz), dir)) > 0.1;
+    if (inFront && q.y > 0.42 && q.y < 1.35 && d > 0.9 && d < 1.5 + p.speed * t * 0.55 + 0.5 * nerve) {
+      p.start('header', 1.75, t, Math.atan2(dx, dz), { power: o.power, style: 'diving', y: q.y });
+      const v = Math.min((d - 0.62) / t, Math.max(p.speed, 4) + 1.6);
+      p.vx = (dx / d) * v;
+      p.vz = (dz / d) * v;
+      return;
+    }
+    const s = m.path.at(KICK.windup.scissor);
+    const r = Math.hypot(s.x - p.x - p.vx * 0.2, s.z - p.z - p.vz * 0.2);
+    if (isShot(o.type) && s.y > 0.95 && s.y < 1.55 && r < 0.95 && p.skill('agility') + p.skill('finishing') > 1.35) {
+      p.start('kick', 1.7, KICK.windup.scissor, dir, { power: o.power, style: o.type, way: 'scissor', y: s.y, foot: p.info.foot });
+    }
   }
 
   /** The player in possession runs at the ball when it is due for another touch, and where they please in between. */
@@ -123,17 +179,20 @@ export class Play {
     const wish = Math.min(p.wish, p.top * lerp(MOVE.withBall - 0.06, MOVE.withBall + 0.04, p.skill('dribbling')));
     p.wish = p.shield ? Math.min(wish, MOVE.shield) : p.close ? Math.min(wish, MOVE.run * 0.85) : wish;
     const v = m.world.ballVel;
+    const vb = Math.hypot(v.x, v.z);
     const tx = b.x + v.x * 0.12 - p.x;
     const tz = b.z + v.z * 0.12 - p.z;
     const d = Math.hypot(tx, tz);
-    if (d < 0.5 || (p.touchCool > 0.12 && d < 1.2)) return;
     if (p.wish < 0.4) {
       if (d < 0.75) return;
       p.wx = tx / d;
       p.wz = tz / d;
-      p.wish = 2.6;
+      p.wish = Math.min(p.top, Math.max(2.6, vb + 0.8));
       return;
     }
+    // The stick has gone somewhere else: get to the ball first, then turn with it.
+    const astray = 1 - (p.wx * tx + p.wz * tz) / (d || 1);
+    if (d < 0.5 || (p.touchCool > 0.06 && d < 1.2 && astray < 0.2)) return;
     const k = clamp((d - 0.4) / 0.8, 0.3, 1);
     const x = lerp(p.wx, tx / d, k);
     const z = lerp(p.wz, tz / d, k);
@@ -141,7 +200,7 @@ export class Play {
     p.wx = x / n;
     p.wz = z / n;
     // The ball is running away: go after it.
-    if (d > 0.85) p.wish = Math.max(p.wish, Math.min(p.top * 0.96, Math.hypot(v.x, v.z) + 1.4));
+    if (d > 0.85) p.wish = Math.max(p.wish, Math.min(p.top, vb + 1.2, p.wish + (d > 1.9 ? 3 : 0.9)));
   }
 
   /** Bodies take up room. Nobody passes through anybody. */
@@ -178,12 +237,34 @@ export class Play {
         if (a.team === b.team || !m.live) continue;
         // Shoulder to shoulder: the weaker one is knocked off balance when it is hard enough.
         if (close > 1.6) m.events.emit('bump', { x: a.x + nx * 0.3, z: a.z + nz * 0.3, strength: close });
-        const sa = a.skill('strength') + a.skill('balance') * 0.6 + (a.shield ? 0.35 : 0);
-        const sb = b.skill('strength') + b.skill('balance') * 0.6 + (b.shield ? 0.35 : 0);
+        const sa = a.hold + (a.shield ? 0.35 : 0);
+        const sb = b.hold + (b.shield ? 0.35 : 0);
         const loser = sa < sb ? a : b;
-        if (loser.free && m.rng.chance(clamp((close - 1) * 0.5, 0, 0.7) * clamp(Math.abs(sa - sb) * 2, 0.12, 0.8) * dt * 24)) loser.start('stumble', 0.4 + close * 0.06, 0, loser.yaw);
+        const other = loser === a ? b : a;
+        if (!loser.free || !m.rng.chance(clamp((close - 1) * 0.5, 0, 0.7) * clamp(Math.abs(sa - sb) * 2, 0.12, 0.8) * dt * 24)) continue;
+        // Which way the push goes, and whether it came from where it could not be seen.
+        const px = loser === b ? nx : -nx;
+        const pz = loser === b ? nz : -nz;
+        const back = px * Math.sin(loser.yaw) + pz * Math.cos(loser.yaw);
+        const force = close * (other.info.weight / loser.info.weight);
+        this.knock(loser, px, pz, force * (loser.speed > 5 ? 1.15 : 0.9) + 1.2);
+        if (loser === m.carrier && back > 0.65 && force > 2.4 && m.rng.chance(0.5)) return m.foul(other, loser, clamp(0.1 + force * 0.07, 0, 0.6));
       }
     }
+  }
+
+  /** Off balance or off the feet, the way the push goes. `force` is roughly a closing speed in m/s. */
+  private knock(p: Footballer, dx: number, dz: number, force: number): void {
+    if (!p.free && p.act?.kind !== 'stumble' && p.act?.kind !== 'skill' && p.act?.kind !== 'kick') return;
+    const left = dx * Math.cos(p.yaw) - dz * Math.sin(p.yaw);
+    const fwd = dx * Math.sin(p.yaw) + dz * Math.cos(p.yaw);
+    const stays = CONTACT.fall * (0.8 + 0.4 * p.skill('balance'));
+    if (force < stays) {
+      p.start('stumble', lerp(0.36, 0.75, clamp(force / stays, 0, 1)), 0, p.yaw, { power: clamp(0.5 + left * 0.5, 0, 1) });
+      return;
+    }
+    const style = fwd < -0.55 && p.speed < 4 ? 'back' : p.speed > 6 && force > stays * 1.15 ? 'roll' : 'trip';
+    p.start('fall', CONTACT.down[style], 0, p.yaw, { style, foot: left > 0 ? 'L' : 'R' });
   }
 
   // --- The ball, every tick ------------------------------------------------------------------------
@@ -198,7 +279,7 @@ export class Play {
     let best: Footballer | null = null;
     let bestD = Infinity;
     const owner = m.carrier && !m.carrier.down ? m.carrier : null;
-    const guarded = owner ? Math.hypot(b.x - owner.x, b.z - owner.z) - 0.45 - (owner.shield ? 0.3 * owner.skill('strength') : 0) : 0;
+    const guarded = owner ? Math.hypot(b.x - owner.x, b.z - owner.z) - 0.45 - 0.35 * owner.skill('dribbling') - (owner.shield ? 0.3 * owner.skill('strength') : 0) : 0;
     for (const p of m.all) {
       if (p.out) continue;
       const dx = b.x - p.x;
@@ -254,7 +335,7 @@ export class Play {
     return lerp(TOUCH.hardest[0], TOUCH.hardest[1], p.skill('ballControl')) - clamp(2.5 - this.m.pressure(p), 0, 2.5) * (1.4 - p.skill('composure'));
   }
 
-  private setBall(p: Footballer, v: Vector3, spin: Vector3, type: Order['type'] | 'touch' | 'control' | 'deflection'): void {
+  private setBall(p: Footballer, v: Vector3, spin: Vector3, type: Order['type'] | 'touch' | 'control' | 'deflection', foot?: 'L' | 'R'): void {
     const { m } = this;
     const b = m.ball;
     m.world.deflect(v, spin);
@@ -262,7 +343,7 @@ export class Play {
     m.lastTouch = p;
     if (p !== this.noGoalFrom) this.noGoalFrom = null;
     const left = (b.x - p.x) * Math.cos(p.yaw) - (b.z - p.z) * Math.sin(p.yaw) > 0;
-    p.touch.foot = p.act?.kind === 'kick' ? p.act.foot : left ? 'L' : 'R';
+    p.touch.foot = foot ?? (p.act?.kind === 'kick' ? p.act.foot : left ? 'L' : 'R');
     p.touch.age = 0;
     p.touch.x = b.x;
     p.touch.z = b.z;
@@ -284,7 +365,7 @@ export class Play {
     if (m.carrier !== p) m.carrier = null;
     if (this.pass) this.pass.to = null;
     this.setBall(p, v, this.w.copy(world.ballSpin).multiplyScalar(0.4), 'deflection');
-    if (rel > 17 && p.free) p.start('stumble', 0.35, 0, p.yaw);
+    if (rel > 17 && p.free) p.start('stumble', 0.35, 0, p.yaw, { power: 0.5 });
   }
 
   /** First touch: bring a moving ball under control, or fail to. */
@@ -313,13 +394,32 @@ export class Play {
     p.aim.x = dx;
     p.aim.z = dz;
     p.aim.speed = want.speed;
-    const gap = 0.34;
-    const speed = Math.min(p.speed, want.speed) * 0.8 + 0.6;
-    const err = load * load * (1.15 - p.skill('ballControl')) * 3.4;
-    const v = this.v.set((p.x + p.vx * gap * 0.7 + dx * (0.42 + speed * gap * 0.6) - b.x) / gap + rng.gauss(2) * err, b.y > 0.4 ? -0.6 : 0, (p.z + p.vz * gap * 0.7 + dz * (0.42 + speed * gap * 0.6) - b.z) / gap + rng.gauss(2) * err);
-    p.touchCool = gap * 0.75;
-    if (p.free && (b.y > 0.5 || load > 0.35)) p.start('control', 0.32, 0.05, p.yaw, { y: b.y, style: b.y > 1.05 ? 'chest' : b.y > 0.5 ? 'thigh' : 'foot' });
-    this.setBall(p, v, this.w.set(v.z, 0, -v.x).multiplyScalar(1 / BALL.radius), 'control');
+    const press = m.pressure(p);
+    // The part of the body that suits the height, and on the ground the side of the boot that suits the way out.
+    const turn = angleDiff(Math.atan2(dx, dz), p.yaw);
+    const foot = this.nearFoot(p, 0.1);
+    const outward = turn * (foot === 'L' ? 1 : -1);
+    const part: Part = b.y > 1.05 ? 'chest' : b.y > 0.5 ? 'thigh' : !run ? (rel < 7 && b.y < 0.2 ? 'sole' : 'inside') : Math.abs(turn) > 2.2 && p.speed < 3.5 ? 'sole' : outward > 0.45 && outward < 1.9 ? 'outside' : 'inside';
+    const comes = Math.atan2(-bv.x, -bv.z);
+    const across = rel > 3 ? Math.abs(angleDiff(Math.atan2(dx, dz), comes)) : 1.5;
+    const weak = part === 'chest' || part === 'thigh' || foot === p.info.foot ? 1 : 1 + 0.5 * (1 - p.info.attributes.weakFoot / 99);
+    // What makes a touch run away: a hard ball, an awkward height, somebody close, running, letting it run across the body.
+    const hard = load * load * TOUCH.hard[part] * weak * (1 + 0.35 * clamp((2.2 - press) / 2.2, 0, 1) + 0.3 * (p.speed / 9) ** 2 + 0.25 * clamp(across - 1.6, 0, 1.5));
+    const err = hard * (1.15 - p.skill('ballControl')) * 3.1;
+    // Room in front: into it. Somebody there: under the sole and dead.
+    const slack = clamp((press - 1.2) / 3, 0, 1);
+    const gap = 0.36;
+    const speed = Math.min(p.speed + 1.8, want.speed);
+    const far = run ? lerp(0.42, this.range(p, speed) * 0.82, slack) : 0.4;
+    const v = this.v.set((p.x + p.vx * gap * 0.6 + dx * (far + speed * gap * 0.55) - b.x) / gap, b.y > 0.4 ? -0.6 : 0, (p.z + p.vz * gap * 0.6 + dz * (far + speed * gap * 0.55) - b.z) / gap);
+    // The heavier the touch, the more of the ball's own way it keeps.
+    const keep = clamp((hard - 0.35) * 0.22 * (1.2 - p.skill('ballControl')) * 2, 0, 0.4);
+    v.x = lerp(v.x, bv.x * 0.55, keep) + rng.gauss(2) * err;
+    v.z = lerp(v.z, bv.z * 0.55, keep) + rng.gauss(2) * err;
+    if (part === 'thigh' || part === 'chest') v.y = part === 'chest' ? 0.4 : 0.9;
+    p.touchCool = gap * (part === 'chest' || part === 'thigh' ? 1.1 : 0.7);
+    if (p.free) p.start('control', part === 'chest' ? 0.42 : 0.32, 0.05, p.yaw, { y: b.y, style: part, foot });
+    this.setBall(p, v, this.w.set(v.z, 0, -v.x).multiplyScalar((part === 'sole' ? 0.9 : 0.4) / BALL.radius), 'control', foot);
   }
 
   /** Bookkeeping when somebody wins the ball. */
@@ -349,6 +449,49 @@ export class Play {
     m.brains[p.team].won(p);
   }
 
+  /** Where the body will be heading in about a third of a second, given what its legs can do from here. */
+  private soon(p: Footballer, dx: number, dz: number, wish: number): { x: number; z: number; v: number } {
+    const a = p.info.attributes;
+    const t = TOUCH.foresee;
+    const v = p.speed;
+    const wx = dx * wish - p.vx;
+    const wz = dz * wish - p.vz;
+    if (v < 0.4) {
+      const l = Math.min(wish, lerp(MOVE.accel[0], MOVE.accel[1], a.acceleration / 99) * t);
+      return { x: dx * l, z: dz * l, v: l };
+    }
+    const tx = p.vx / v;
+    const tz = p.vz / v;
+    const along = clamp(wx * tx + wz * tz, -lerp(MOVE.brake[0], MOVE.brake[1], a.balance / 99) * t, 2.6 * t);
+    const side = clamp(wx * -tz + wz * tx, -lerp(MOVE.turn[0], MOVE.turn[1], a.agility / 99) * t, lerp(MOVE.turn[0], MOVE.turn[1], a.agility / 99) * t);
+    const x = p.vx + tx * along - tz * side;
+    const z = p.vz + tz * along + tx * side;
+    return { x, z, v: Math.hypot(x, z) };
+  }
+
+  /** How far ahead of the body a touch lets the ball run at this pace. Better feet keep it closer. */
+  range(p: Footballer, v: number): number {
+    if (p.shield) return 0.42;
+    const t = TOUCH.range;
+    let i = 1;
+    while (i < t.length - 1 && v > t[i]![0]) i++;
+    const [a, b] = [t[i - 1]!, t[i]!];
+    const far = lerp(a[1], b[1], clamp((v - a[0]) / (b[0] - a[0]), 0, 1)) * (1.16 - 0.3 * p.skill('dribbling')) * (p.sprint && v > 6.5 ? 1.08 : 1);
+    return p.close || p.order ? Math.min(far, lerp(0.42, 0.72, clamp(v / 5.5, 0, 1))) : far;
+  }
+
+  /** The foot that is swinging through to the front just now, or null while neither can reach a ball. */
+  private swinging(p: Footballer): 'L' | 'R' | null {
+    if (p.speed < TOUCH.steps || !p.stepping) return p.touch.foot === 'L' ? 'R' : 'L';
+    const half = (p.stride * 2) % 1;
+    if (half < TOUCH.swing[0] || half > TOUCH.swing[1]) return null;
+    return p.stride > 0.5 ? 'L' : 'R';
+  }
+
+  /**
+   * One touch of a run with the ball. The boot can only meet it while that leg swings forward, and sends it along the way the body
+   * is going to go, not simply where the stick points: turning takes several touches, a full stop kills the ball first.
+   */
   private dribble(p: Footballer): void {
     const { m } = this;
     const { world, rng } = m;
@@ -368,37 +511,50 @@ export class Play {
         if (d < 4) (dx = (p.x - q.x) / d), (dz = (p.z - q.z) / d);
       }
     }
-    const ahead = rx * dx + rz * dz;
-    const aside = Math.abs(rx * dz - rz * dx);
+    const go = this.soon(p, dx, dz, run || p.shield ? p.wish : 0);
+    const slow = go.v < 1.1;
+    // Which way the ball is wanted: along the body's path, or toward the stick when nearly standing.
+    const wx = slow ? dx : go.x / go.v;
+    const wz = slow ? dz : go.z / go.v;
+    const ahead = rx * wx + rz * wz;
+    const aside = rx * wz - rz * wx;
     if (!run && !p.shield) {
       // Standing on it: only stop it from rolling away.
       if (v.length() < 0.35 && Math.hypot(rx, rz) < 0.62) return;
     } else {
-      const along = v.x * dx + v.z * dz;
-      const drift = Math.abs(v.x * dz - v.z * dx);
-      const caught = ahead < 0.62;
-      if (!caught && drift < 0.7 && aside < 0.35 && along > p.wish * 0.6) return;
+      // Leave it alone while it runs where it should, until the legs have caught up with it.
+      const back = (v.x - p.vx) * wx + (v.z - p.vz) * wz;
+      const drift = Math.abs(v.x * wz - v.z * wx) + Math.abs(aside) * 1.4;
+      const caught = ahead < 0.5 || (ahead < 0.52 + speed * 0.045 && back < 0.35);
+      if (!caught && drift < 0.8 + speed * 0.07 && ahead < 1.15) return;
     }
-    // No further ahead than the legs can follow before the next touch.
-    const soon = Math.min(p.wish, speed + 1.9);
-    const pace = clamp((Math.max(speed, soon) - 2) / 6, 0, 1);
-    let gap = pace < 0.5 ? lerp(TOUCH.gap[0]!, TOUCH.gap[1]!, pace * 2) : lerp(TOUCH.gap[1]!, TOUCH.gap[2]!, pace * 2 - 1);
-    let lead = run ? lerp(0.42, 0.95, pace * pace) : 0.42;
-    if (p.close || p.order || p.shield) {
-      gap *= 0.72;
-      lead = Math.min(lead, 0.45);
-    }
-    const vx = lerp(p.vx, dx * soon, 0.55);
-    const vz = lerp(p.vz, dz * soon, 0.55);
+    let foot = this.swinging(p);
+    if (!foot) {
+      // Between steps. Only a ball about to be run over is poked anyway.
+      if (ahead > 0.12 && Math.abs(aside) < 0.5) return;
+      foot = aside > 0 ? 'L' : 'R';
+    } else if (speed < TOUCH.steps && Math.abs(aside) > 0.16) foot = aside > 0 ? 'L' : 'R';
+    const pace = clamp((go.v - 2) / 6, 0, 1);
     const loose = (1.05 - p.skill('dribbling')) * (0.3 + pace * 1.1) * (1 + 0.4 * clamp(2 - m.pressure(p), 0, 2));
-    const t = this.v.set((p.x + vx * gap + dx * lead - b.x) / gap, 0, (p.z + vz * gap + dz * lead - b.z) / gap);
-    // What the grass and the air will take off on the way.
-    const roll = Math.hypot(t.x, t.z);
-    if (roll > 0.1) t.multiplyScalar(1 + (0.5 * gap) / roll);
-    t.x += rng.gauss(2) * loose;
-    t.z += rng.gauss(2) * loose;
-    p.touchCool = gap * 0.7;
-    this.setBall(p, t, this.w.set(t.z, 0, -t.x).multiplyScalar(1 / BALL.radius), 'touch');
+    const t = this.v;
+    if (slow) {
+      const gap = 0.32;
+      t.set((p.x + go.x * gap + dx * 0.42 - b.x) / gap, 0, (p.z + go.z * gap + dz * 0.42 - b.z) / gap);
+      const l = t.length();
+      if (l > 3.4) t.multiplyScalar(3.4 / l);
+      p.touchCool = 0.2;
+    } else {
+      // Pushed off faster than the body, without roll: the grass takes that back and the runner catches up.
+      const room = this.range(p, go.v) * (1 + rng.gauss(2) * loose * 0.16) - Math.max(0.3, ahead);
+      const push = room > 0 ? Math.sqrt(2 * (4.3 + 0.45 * go.v) * room) : room * 2.2;
+      const keep = foot === 'L' ? 0.09 : -0.09;
+      const tidy = (keep - aside) / 0.42;
+      t.set(go.x + wx * push + wz * tidy, 0, go.z + wz * push - wx * tidy);
+      p.touchCool = Math.min(0.3, 0.16 + push * 0.05);
+    }
+    t.x += rng.gauss(2) * loose * 0.8;
+    t.z += rng.gauss(2) * loose * 0.8;
+    this.setBall(p, t, this.w.set(t.z, 0, -t.x).multiplyScalar(TOUCH.roll / BALL.radius), 'touch', foot);
   }
 
   // --- Skill moves ---------------------------------------------------------------------------------
@@ -446,7 +602,7 @@ export class Play {
       if (q.out || !q.free || Math.hypot(q.x - p.x, q.z - p.z) > 2.6) continue;
       const read = q.skill('defensiveAwareness') * 0.6 + q.skill('reactions') * 0.4;
       if (m.rng.chance(clamp(fool + (quality - read) * 1.3, 0.04, 0.85))) {
-        q.start('stumble', 0.42, 0, q.yaw);
+        q.start('stumble', 0.42, 0, q.yaw, { power: m.rng.chance(0.5) ? 0.1 : 0.9 });
         p.tally.dribbles++;
         m.stats[p.team].dribbles++;
         break;
@@ -469,7 +625,7 @@ export class Play {
       p.vx = Math.sin(yaw) * s;
       p.vz = Math.cos(yaw) * s;
       p.yaw = yaw;
-    } else p.start('tackle', 0.52, 0.16, yaw);
+    } else p.start('tackle', 0.52, 0.16, yaw, { style: Math.hypot(b.x + v.x * 0.16 - p.x, b.z + v.z * 0.16 - p.z) > 0.8 ? 'poke' : 'block' });
   }
 
   private challenge(p: Footballer, slide: boolean): void {
@@ -492,7 +648,7 @@ export class Play {
       const keep = c ? c.skill('dribbling') * 0.45 + c.skill('balance') * 0.3 + c.skill('strength') * 0.1 + (c.shield ? 0.22 : 0) + (c.act?.kind === 'skill' ? 0.18 : 0) : 0;
       // Which boot gets there first counts for most of it.
       const cd = c ? Math.hypot(b.x - c.x, b.z - c.z) : 9;
-      const win = clamp(0.42 + (own - keep) * 0.8 + clamp(cd - 0.6, -0.4, 0.9) * 0.55 + (slide ? 0.08 : 0), 0.08, 0.95);
+      const win = clamp(0.42 + (own - keep) * 0.8 + clamp(cd - 0.75, -0.4, 0.9) * 0.55 + (slide ? 0.08 : 0), 0.08, 0.95);
       a.done = true;
       if (m.rng.chance(win)) {
         const behind = c ? Math.cos(angleDiff(a.yaw, c.yaw)) > 0.55 && cd < 0.7 : false;
@@ -512,7 +668,7 @@ export class Play {
         if (c) {
           c.cool = 0.55;
           const hard = speed * (slide ? 1.2 : 0.8) + (behind ? 2.5 : 0);
-          c.start(hard > 6.5 ? 'fall' : 'stumble', hard > 6.5 ? 1.15 : 0.5, 0, c.yaw);
+          this.knock(c, fx, fz, hard * (p.info.weight / c.info.weight));
           // Winning the ball first does not excuse going through the back of somebody.
           if (behind && hard > 6.8 && m.rng.chance(0.75)) m.foul(p, c, clamp(0.3 + (hard - 6) * 0.09, 0, 1));
         }
@@ -541,7 +697,8 @@ export class Play {
     const severity = 0.12 + (slide ? 0.16 : 0) + clamp(speed / 9, 0, 1) * 0.36 + Math.max(0, from) * 0.2 + m.rng.gauss(2) * 0.08;
     const caught = clamp((slide ? 0.7 : 0.26) + Math.max(0, from) * 0.15 - p.skill('tackling') * 0.15 - c.skill('balance') * 0.1, 0.05, 0.9);
     if (!m.rng.chance(caught)) return;
-    c.start(severity > 0.38 ? 'fall' : 'stumble', severity > 0.38 ? 1.25 : 0.55, 0, c.yaw);
+    const yaw = p.act?.yaw ?? p.yaw;
+    this.knock(c, Math.sin(yaw), Math.cos(yaw), severity > 0.38 ? 5 + severity * 4 : 2.5);
     c.cool = 0.4;
     m.foul(p, c, clamp(severity, 0, 1));
   }
@@ -630,9 +787,10 @@ export class Play {
     const rel = Math.hypot(v.x - p.vx, v.z - p.vz);
     const press = restart ? 0 : clamp((2.6 - m.pressure(p)) / 2.6, 0, 1) * (1.25 - p.skill('composure'));
     const weak = !header && !hands && act.foot !== p.info.foot ? 1 + 1.3 * (1 - p.info.attributes.weakFoot / 99) : 1;
-    const twist = Math.abs(angleDiff(Math.atan2(o.dx, o.dz), p.yaw));
+    const twist = act.way === 'heel' ? 0.9 : Math.abs(angleDiff(Math.atan2(o.dx, o.dz), p.yaw));
+    const awkward = act.way === 'heel' ? 1.25 : act.way === 'scissor' ? 1.45 : act.style === 'diving' ? 1.2 : 1;
     // What makes any kick harder: pressure, running flat out, turning, a ball that is moving or in the air.
-    let trouble = (1 + press * 1.1 + (p.speed / 9) ** 2 * 0.45 + clamp(twist - 0.5, 0, 2) * 0.35 + (first ? clamp(rel / 26, 0, 1) * 0.6 + clamp(from.y - 0.2, 0, 1) * 0.5 : 0)) * weak;
+    let trouble = (1 + press * 1.1 + (p.speed / 9) ** 2 * 0.45 + clamp(twist - 0.5, 0, 2) * 0.35 + (first ? clamp(rel / 26, 0, 1) * 0.6 + clamp(from.y - 0.2, 0, 1) * 0.5 : 0)) * weak * awkward;
     if (!m.human(team)) trouble *= m.tuning(team).error;
 
     if (isShot(o.type) && !hands && (Math.abs(m.goalZ(team) - from.z) < 46 || o.aim)) this.shoot(p, o, from, header, trouble, first);
@@ -733,7 +891,7 @@ export class Play {
     }
     const d = Math.max(1.5, Math.hypot(x - from.x, z - from.z));
     const skill = header ? p.skill('heading') * 0.8 : hands ? 0.85 : p.keeper ? p.skill('distribution') : crossing ? p.skill('crossing') : loft ? p.skill('longPassing') : p.skill('shortPassing');
-    const sigma = (1.06 - skill) * (loft ? 0.16 : 0.13) * trouble * (header ? 1.5 : 1);
+    const sigma = (1.06 - skill) * (loft ? 0.16 : 0.13) * trouble * (header ? 1.5 : 1) * (crossing ? 1 + 0.35 * clamp((2.4 - m.pressure(p)) / 2.4, 0, 1) + 0.25 * clamp((p.speed - 5) / 4, 0, 1) : 1);
     const yaw = Math.atan2(x - from.x, z - from.z) + rng.gauss(2.3) * sigma;
     const length = d * (1 + rng.gauss(2.3) * sigma * (loft ? 0.7 : 0.55));
     const target = new Vector3(from.x + Math.sin(yaw) * length, 0.25, from.z + Math.cos(yaw) * length);
@@ -758,6 +916,7 @@ export class Play {
     }
     this.shot = this.struck = null;
     this.pass = type === 'clear' ? null : { by: p, to: mate, team, t: m.time, type, x: target.x, z: target.z };
+    if (this.pass && !hands && !loft) m.brains[team].passed(p, mate);
     if (type === 'clear') this.passer = null;
     this.setBall(p, velocity, spin, type);
   }

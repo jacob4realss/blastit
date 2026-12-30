@@ -37,6 +37,7 @@ function options(g: G): FootballOptions {
     first: form.first === 'toss' ? ((n & 1) as Side) : form.first === 'home' ? 0 : 1,
     addedTime: form.added,
     passHelp: g.settings.field.passHelp,
+    buffer: g.settings.field.buffer,
     intro: true,
     replays: g.settings.replays,
     shotTiming: g.settings.shotTiming,

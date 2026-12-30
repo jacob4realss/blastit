@@ -26,6 +26,8 @@ export interface FieldSettings {
   /** Ring over the player the switch button would pick. */
   nextMarker: boolean;
   passHelp: PassHelp;
+  /** Seconds an early press is remembered in a match. */
+  buffer: number;
   /** Touch buttons, or a bare picture for a controller and a television. Automatic follows whatever was used last. */
   interface: 'auto' | 'touch' | 'pad';
   touch: TouchSettings;
@@ -48,7 +50,7 @@ export interface Settings {
 
 const KEY = 'penalty-sim.settings.v1';
 export const defaults = (): Settings => ({
-  field: { view: 'broadcast', zoom: 1, height: 1, radar: true, radarSize: 1, radarOpacity: 0.7, nextMarker: true, passHelp: 'assisted', interface: 'auto', touch: defaultTouch() },
+  field: { view: 'broadcast', zoom: 1, height: 1, radar: true, radarSize: 1, radarOpacity: 0.7, nextMarker: true, passHelp: 'assisted', buffer: 0.12, interface: 'auto', touch: defaultTouch() },
   quality: globalThis.matchMedia?.('(pointer: coarse)').matches ? 'low' : 'high',
   dynamicResolution: true,
   weather: 'dry',
